@@ -37,17 +37,15 @@ export class VehicleNet {
       }));
     }
   }
-  // take a seat if it's free (or its owner left more than 30 s ago without freeing it)
+  // take a seat if it's free. The transaction is on the seat itself (vehicles/<room>/<car>/d or /ps), not the
+  // whole car: the driver rewrites the car 10× a second, which made whole-car transactions keep failing.
   async claim(car, seat) {
-    const key = seat === 'driver' ? 'd' : 'ps', me = this.me.pid;
-    const res = await runTransaction(r(`vehicles/${this.room}/${car.id}`), v => {
-      v = v || { p: car.pos.toArray().map(n => +n.toFixed(2)), r: [car.yaw, 0, 0], f: car.fuel, t: Date.now() };
-      if (v[key] && v[key] !== me && Date.now() - (v.t || 0) < 30000) return;      // taken
-      if (v.sk) return;                                                              // under water
-      v[key] = me; v.t = Date.now(); return v;
-    }).catch(() => null);
+    if (car.sinking) return false;
+    const key = seat === 'driver' ? 'd' : 'ps', me = this.me.pid, path = `vehicles/${this.room}/${car.id}`;
+    await update(r(path), { t: Date.now() }).catch(() => {});             // make sure the car exists in the database
+    const res = await runTransaction(r(`${path}/${key}`), v => (v && v !== me ? undefined : me)).catch(e => { console.warn('[Playerr] seat', e); return null; });
     if (!res?.committed) return false;
-    onDisconnect(r(`vehicles/${this.room}/${car.id}/${key}`)).remove();
+    onDisconnect(r(`${path}/${key}`)).remove();
     return true;
   }
   release(car, seat) { update(r(`vehicles/${this.room}/${car.id}`), { [seat === 'driver' ? 'd' : 'ps']: null, t: Date.now() }).catch(() => {}); }
