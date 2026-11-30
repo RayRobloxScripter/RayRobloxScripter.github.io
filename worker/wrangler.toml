@@ -1,0 +1,25 @@
+name = "playerrservice"
+main = "playerr-service.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+# Sync and Dash are workers.dev Workers on the same Cloudflare account. Without this flag Cloudflare blocks
+# Worker-to-Worker calls on workers.dev (error 1042, which shows up as a 404).
+compatibility_flags = ["global_fetch_strictly_public"]
+
+# Or, instead of the flag above: service bindings to your own Sync and Dash Workers (use their Worker names)
+# [[services]]
+# binding = "SYNC_SERVICE"
+# service = "YOUR_SYNC_WORKER_NAME"
+# [[services]]
+# binding = "DASH_SERVICE"
+# service = "YOUR_DASH_WORKER_NAME"
+
+# Optional but recommended: a KV namespace to count Script Help questions (50 per person per day).
+# Create one (Storage & Databases → KV → Create, e.g. "PLAYERR_LIMITS"), bind it as LIMITS, then put its id here:
+# [[kv_namespaces]]
+# binding = "LIMITS"
+# id = "PUT_YOUR_KV_NAMESPACE_ID_HERE"
+
+# Secrets (set in the dashboard, or with: npx wrangler secret put SERVICE_KEY)
+#   SERVICE_KEY  – your Sync client secret (required)
+#   ID_SALT      – any long random text; set once, never change (optional)

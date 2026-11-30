@@ -1,0 +1,136 @@
+// Runs a room's script in a locked-down Web Worker. Scripts can't reach the page, the network,
+// storage or your account — only the `game` API below, which sends requests to the game.
+'use strict';
+const send = self.postMessage.bind(self);
+const AsyncFunction = (async () => {}).constructor;
+(() => {
+  const block = ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'EventSource', 'importScripts', 'indexedDB', 'caches',
+    'Worker', 'SharedWorker', 'BroadcastChannel', 'navigator', 'location', 'Request', 'Response', 'Headers', 'WebTransport', 'FileReaderSync', 'createImageBitmap', 'OffscreenCanvas'];
+  for (let o = self; o; o = Object.getPrototypeOf(o)) for (const k of block) {
+    try { Object.defineProperty(o, k, { value: undefined, writable: false, configurable: false }); } catch {}
+  }
+})();
+
+const parts = new Map();               // id → state
+let player = { pos: [0, 0, 0], health: 100, name: 'Player' };
+const touchHandlers = new Map(), keyHandlers = new Map(), startHandlers = [], joinHandlers = [], chatHandlers = [];
+let tweenSeq = 0; const tweenDone = new Map();
+const toArr = v => Array.isArray(v) ? v.slice(0, 3).map(Number) : v && typeof v === 'object' ? [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0] : null;
+const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
+const asVec = a => ({ x: a[0], y: a[1], z: a[2] });
+function clean(props) {
+  const out = {};
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'position' || k === 'pos') out.pos = toArr(v);
+    else if (k === 'rotation' || k === 'rot') out.rot = toArr(v);
+    else if (k === 'size') out.size = toArr(v).map(n => Math.max(0.05, Math.min(2048, n)));
+    else if (['color', 'material', 'name', 'shape'].includes(k)) out[k] = String(v);
+    else if (['anchored', 'collide', 'kill', 'shadow'].includes(k)) out[k] = !!v;
+    else if (k === 'transparency' || k === 'reflectance') out[k] = Math.min(1, Math.max(0, Number(v) || 0));
+    else if (k === 'light') out.light = v ? { color: String(v.color || '#ffd9a0'), intensity: Number(v.intensity ?? 25), range: Number(v.range ?? 18) } : null;
+  }
+  return out;
+}
+
+class Part {
+  constructor(id) { this.id = id; }
+  get _s() { return parts.get(this.id) || {}; }
+  get name() { return this._s.name; }
+  get position() { return asVec(this._s.pos || [0, 0, 0]); }
+  get rotation() { return asVec(this._s.rot || [0, 0, 0]); }
+  get size() { return asVec(this._s.size || [1, 1, 1]); }
+  get color() { return this._s.color; }
+  get exists() { return parts.has(this.id); }
+  set(props) { const c = clean(props); Object.assign(this._s, c); send({ t: 'set', id: this.id, props: c }); return this; }
+  moveTo(x, y, z) { return this.set({ pos: typeof x === 'object' ? x : [x, y, z] }); }
+  moveBy(x, y, z) { const p = this._s.pos; return this.set({ pos: [p[0] + x, p[1] + y, p[2] + z] }); }
+  rotateTo(x, y, z) { return this.set({ rot: typeof x === 'object' ? x : [x, y, z] }); }
+  tween(props, seconds = 1, ease = 'inOut') {
+    const c = clean(props), id = ++tweenSeq;
+    send({ t: 'tween', id: this.id, props: c, ms: Math.max(0, seconds * 1000), ease, seq: id });
+    return new Promise(res => tweenDone.set(id, () => { Object.assign(this._s, c); res(this); }));
+  }
+  onTouch(fn) { game.onTouch(this, fn); return this; }
+  clone(props = {}) { return game.spawn({ ...this._s, ...props, id: undefined }); }
+  destroy() { parts.delete(this.id); send({ t: 'destroy', id: this.id }); }
+}
+
+const game = {
+  vec,
+  part(name) { for (const [id, s] of parts) if (s.name === name) return new Part(id); return null; },
+  parts(name) { return [...parts].filter(([, s]) => name == null || s.name === name).map(([id]) => new Part(id)); },
+  spawn(props = {}) {
+    const id = 's' + Math.random().toString(36).slice(2, 10);
+    const s = { shape: 'box', name: 'Part', pos: [0, 5, 0], rot: [0, 0, 0], size: [2, 2, 2], color: '#a3a2a5', material: 'plastic', anchored: true, collide: true, ...clean(props) };
+    s.shape = String(props.shape || s.shape); parts.set(id, s); send({ t: 'spawn', id, part: s }); return new Part(id);
+  },
+  onTouch(target, fn) {
+    const ids = typeof target === 'string' ? game.parts(target).map(p => p.id) : [target.id];
+    if (typeof target === 'string') { const k = 'name:' + target; if (!touchHandlers.has(k)) touchHandlers.set(k, []); touchHandlers.get(k).push(fn); return; }
+    ids.forEach(id => { if (!touchHandlers.has(id)) touchHandlers.set(id, []); touchHandlers.get(id).push(fn); });
+  },
+  onKey(key, fn) { const k = String(key).toLowerCase(); if (!keyHandlers.has(k)) keyHandlers.set(k, []); keyHandlers.get(k).push(fn); },
+  onStart(fn) { startHandlers.push(fn); },
+  onPlayerJoin(fn) { joinHandlers.push(fn); },
+  onChat(fn) { chatHandlers.push(fn); },
+  wait: seconds => new Promise(r => setTimeout(r, Math.max(0, seconds * 1000))),
+  after: (seconds, fn) => setTimeout(() => run(fn), seconds * 1000),
+  every: (seconds, fn) => setInterval(() => run(fn), Math.max(16, seconds * 1000)),
+  random: (a = 0, b = 1) => a + Math.random() * (b - a),
+  randomInt: (a, b) => Math.floor(a + Math.random() * (b - a + 1)),
+  player: {
+    get position() { return asVec(player.pos); },
+    get health() { return player.health; },
+    get name() { return player.name; },
+    teleport(x, y, z) { send({ t: 'player', op: 'teleport', v: typeof x === 'object' ? toArr(x) : [x, y, z] }); },
+    setSpeed(n) { send({ t: 'player', op: 'speed', v: Number(n) }); },
+    setJump(n) { send({ t: 'player', op: 'jump', v: Number(n) }); },
+    respawn() { send({ t: 'player', op: 'respawn' }); },
+    kill() { send({ t: 'player', op: 'kill' }); },
+    damage(n) { send({ t: 'player', op: 'damage', v: Number(n) }); },
+    heal(n) { send({ t: 'player', op: 'heal', v: Number(n) }); },
+    setCheckpoint(p) { send({ t: 'player', op: 'checkpoint', v: p instanceof Part ? p._s.pos : toArr(p) }); },
+  },
+  notify(text, seconds = 3) { send({ t: 'ui', op: 'notify', text: String(text).slice(0, 200), s: seconds }); },
+  showText(text, seconds = 3) { send({ t: 'ui', op: 'big', text: String(text).slice(0, 80), s: seconds }); },
+  chat(text) { send({ t: 'ui', op: 'chat', text: String(text).slice(0, 200) }); },
+  stat(name, value) { send({ t: 'ui', op: 'stat', name: String(name).slice(0, 24), value: typeof value === 'number' ? value : String(value).slice(0, 24) }); },
+  sound(kind) { send({ t: 'sound', kind: String(kind) }); },
+  setTime(h) { send({ t: 'env', time: Number(h) }); },
+  setGravity(g) { send({ t: 'env', gravity: Number(g) }); },
+  log: (...a) => send({ t: 'log', text: a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ') }),
+};
+Object.freeze(game.player); Object.freeze(game);
+
+function report(e) {
+  const m = /<anonymous>:(\d+):(\d+)/.exec(e && e.stack || '');
+  send({ t: 'error', text: String(e && e.message || e), line: m ? Number(m[1]) - 2 : null });
+}
+function run(fn, ...a) { try { const r = fn(...a); if (r && r.catch) r.catch(report); } catch (e) { report(e); } }
+self.addEventListener('error', e => { report(e.error || e.message); e.preventDefault(); });
+self.addEventListener('unhandledrejection', e => { report(e.reason); e.preventDefault(); });
+
+self.onmessage = e => {
+  const m = e.data;
+  if (m.t === 'init') {
+    for (const p of m.parts) parts.set(p.id, p);
+    player = { ...player, ...m.player };
+    let fn;
+    try { fn = new AsyncFunction('game', 'print', 'vec', m.code); }
+    catch (err) { report(err); return; }
+    fn(game, game.log, vec).then(() => startHandlers.forEach(h => run(h)), report);
+  } else if (m.t === 'tick') {
+    player.pos = m.pos; player.health = m.health;
+    send({ t: 'pong' });
+  } else if (m.t === 'touch') {
+    const who = { name: player.name, position: asVec(player.pos) }, s = parts.get(m.id);
+    (touchHandlers.get(m.id) || []).forEach(h => run(h, who, new Part(m.id)));
+    if (s) (touchHandlers.get('name:' + s.name) || []).forEach(h => run(h, who, new Part(m.id)));
+  } else if (m.t === 'key') {
+    (keyHandlers.get(m.key.toLowerCase()) || []).forEach(h => run(h));
+  } else if (m.t === 'tweenDone') {
+    tweenDone.get(m.seq)?.(); tweenDone.delete(m.seq);
+  } else if (m.t === 'join') joinHandlers.forEach(h => run(h, { name: m.name }));
+  else if (m.t === 'chat') chatHandlers.forEach(h => run(h, { name: m.name, text: m.text }));
+  else if (m.t === 'moved') { const s = parts.get(m.id); if (s) s.pos = m.pos; }
+};

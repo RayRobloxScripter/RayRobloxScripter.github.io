@@ -1,0 +1,160 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "uidmap": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+      }
+    },
+    "owners": {
+      "$pid": {
+        ".read": false,
+        ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((newData.exists() && newData.val() === root.child('uidmap/' + auth.uid).val() && (!data.exists() || data.val() === newData.val())) || (!newData.exists() && data.val() === root.child('uidmap/' + auth.uid).val()))",
+        ".validate": "$pid.matches(/^[a-z0-9]{16}$/)"
+      }
+    },
+    "users": {
+      "$acc": {
+        ".read": "auth != null && root.child('uidmap/' + auth.uid).val() === $acc",
+        ".write": "auth != null && root.child('uidmap/' + auth.uid).val() === $acc"
+      }
+    },
+    "profiles": {
+      ".read": "auth != null",
+      ".indexOn": [
+        "usernameLower"
+      ],
+      "$pid": {
+        ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val())",
+        "username": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_]{3,20}$/) && newData.parent().parent().parent().child('usernames').child(newData.val().toLowerCase()).val() === $pid"
+        },
+        "usernameLower": {
+          ".validate": "newData.isString() && newData.val() === newData.parent().child('username').val().toLowerCase()"
+        },
+        "deactivated": {
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    },
+    "usernames": {
+      ".read": "auth != null",
+      "$name": {
+        ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((newData.exists() && (!data.exists() || data.val() === newData.val()) && root.child('owners/' + newData.val()).val() === root.child('uidmap/' + auth.uid).val()) || (!newData.exists() && data.exists() && root.child('owners/' + data.val()).val() === root.child('uidmap/' + auth.uid).val()))",
+        ".validate": "$name.matches(/^[a-z0-9_]{3,20}$/) && newData.isString() && !$name.matches(/^(playerr|playerrofficial|official|admin|administrator|moderator|mod|staff|support|help|dash|system|root|owner|security|team|playerr_team|playerrstaff|playerr_support)$/)"
+      }
+    },
+    "status": {
+      ".read": "auth != null",
+      "$pid": {
+        ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val())"
+      }
+    },
+    "rooms": {
+      ".read": "auth != null",
+      ".indexOn": [
+        "nameLower",
+        "visits",
+        "createdAt",
+        "owner"
+      ],
+      "$rid": {
+        ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()))",
+        ".validate": "!data.exists() || newData.child('owner').val() === data.child('owner').val()",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 50"
+        },
+        "desc": {
+          ".validate": "newData.isString() && newData.val().length <= 1000"
+        },
+        "thumb": {
+          ".validate": "newData.isString() && newData.val().length < 160000"
+        },
+        "visits": {
+          ".write": "auth != null",
+          ".validate": "newData.isNumber() && ((!data.exists() && (newData.val() === 0 || newData.val() === 1)) || newData.val() === data.val() + 1)"
+        },
+        "likes": {
+          ".write": "auth != null",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() <= 1) || newData.val() === data.val() + 1 || newData.val() === data.val() - 1)"
+        }
+      }
+    },
+    "roomData": {
+      "$rid": {
+        ".read": "auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val()))",
+        ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()))",
+        ".validate": "newData.child('json').isString() && newData.child('json').val().length < 2500000 && newData.child('script').isString() && newData.child('script').val().length < 100000"
+      }
+    },
+    "roomLikes": {
+      "$rid": {
+        "$pid": {
+          ".read": "auth != null",
+          ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val())",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "roomPhotos": {
+      "$rid": {
+        ".read": "auth != null",
+        ".write": "!newData.exists() && (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val())",
+        "$photo": {
+          ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && newData.exists() && root.child('owners/' + newData.child('by').val()).val() === root.child('uidmap/' + auth.uid).val()) || (data.exists() && !newData.exists() && (root.child('owners/' + data.child('by').val()).val() === root.child('uidmap/' + auth.uid).val() || (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val()))))",
+          ".validate": "newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/jpeg') && newData.child('data').val().length < 420000 && newData.child('at').isNumber()"
+        }
+      }
+    },
+    "presence": {
+      "$rid": {
+        ".read": "auth != null",
+        "$pid": {
+          ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val())",
+          ".validate": "newData.child('n').isString() && newData.child('n').val().length <= 20"
+        }
+      }
+    },
+    "chat": {
+      "$rid": {
+        ".read": "auth != null",
+        ".write": "!newData.exists() && (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val())",
+        "$msg": {
+          ".write": "!data.exists() && newData.exists() && (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + newData.child('by').val()).val() === root.child('uidmap/' + auth.uid).val())",
+          ".validate": "newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200 && newData.child('at').isNumber()"
+        }
+      }
+    },
+    "friendReqs": {
+      "$to": {
+        ".read": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $to).val() === root.child('uidmap/' + auth.uid).val())",
+        ".write": "!newData.exists() && (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $to).val() === root.child('uidmap/' + auth.uid).val())",
+        "$from": {
+          ".read": "(auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $from).val() === root.child('uidmap/' + auth.uid).val())",
+          ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && newData.exists() && (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $from).val() === root.child('uidmap/' + auth.uid).val()) && $from !== $to && root.child('profiles/' + $to + '/prefs/friendReqs').val() !== 'nobody' && !root.child('friends/' + $to + '/' + $from).exists()) || (!newData.exists() && ((auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $to).val() === root.child('uidmap/' + auth.uid).val()) || (auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $from).val() === root.child('uidmap/' + auth.uid).val()))))"
+        }
+      }
+    },
+    "vehicles": {
+      "$rid": {
+        ".read": "auth != null",
+        "$car": {
+          ".write": "auth != null && root.child('uidmap/' + auth.uid).exists()",
+          ".validate": "newData.hasChildren(['t'])"
+        }
+      }
+    },
+    "friends": {
+      ".read": "auth != null",
+      "$a": {
+        "$b": {
+          ".write": "auth != null && root.child('uidmap/' + auth.uid).exists() && (((auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $a).val() === root.child('uidmap/' + auth.uid).val()) && (!newData.exists() || data.exists() || root.child('friendReqs/' + $a + '/' + $b).exists())) || ((auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $b).val() === root.child('uidmap/' + auth.uid).val()) && (!newData.exists() || root.child('friendReqs/' + $b + '/' + $a).exists())))",
+          ".validate": "newData.val() === true"
+        }
+      }
+    }
+  }
+}

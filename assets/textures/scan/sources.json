@@ -1,0 +1,52 @@
+{
+ "brick": {
+  "id": "red_brick_03",
+  "name": "Red Brick 03",
+  "size_m": 1.0
+ },
+ "concrete": {
+  "id": "concrete_floor_02",
+  "name": "Concrete Floor 02",
+  "size_m": 2.0
+ },
+ "plaster": {
+  "id": "white_plaster_02",
+  "name": "White Plaster 02",
+  "size_m": 1.0
+ },
+ "wood": {
+  "id": "wood_planks",
+  "name": "Wood Planks",
+  "size_m": 1.5
+ },
+ "planks": {
+  "id": "wood_floor",
+  "name": "Wood Floor",
+  "size_m": 1.7
+ },
+ "marble": {
+  "id": "marble_01",
+  "name": "Marble 01",
+  "size_m": 1.5
+ },
+ "asphalt": {
+  "id": "asphalt_02",
+  "name": "Asphalt 02",
+  "size_m": 3.0
+ },
+ "metal": {
+  "id": "metal_plate",
+  "name": "Metal Plate",
+  "size_m": 0.5
+ },
+ "tiles": {
+  "id": "clay_roof_tiles_02",
+  "name": "Clay Roof Tiles 02",
+  "size_m": 2.5
+ },
+ "rock": {
+  "id": "rock_wall_02",
+  "name": "Rock Wall 02",
+  "size_m": 2.0
+ }
+}

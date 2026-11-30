@@ -1,0 +1,213 @@
+// Playerr Studio: pick a template or one of your rooms, then build, script, test and publish.
+import { requireAccount, ME } from '../core/auth.js';
+import { OFFLINE } from '../core/config.js';
+import { $, el, esc, toast, modal, confirmBox, spinner, timeAgo, fmtCount } from '../core/ui.js';
+import * as S from '../core/settings-store.js';
+import { applyDeviceClass, isMobile } from '../core/device.js';
+import { renderNav } from '../core/nav.js';
+import { getRoom, getRoomData, saveRoom, byOwner, deleteRoom } from '../core/rooms.js';
+import { canvasThumb } from '../core/images.js';
+import { PREMADE, TEMPLATES, premade, thumbFor } from '../worlds/index.js';
+import { Editor } from '../studio/editor.js';
+import { explorer, properties, worldPanel } from '../studio/panels.js';
+import { codePanel } from '../studio/code.js';
+
+const qs = new URLSearchParams(location.search);
+const app = $('#app');
+
+async function main() {
+  await requireAccount();
+  applyDeviceClass();
+  if (qs.get('room') || qs.get('new') || qs.get('copy')) return openEditor();
+  dashboard();
+}
+
+/* ---------- dashboard: new room / my rooms ---------- */
+async function dashboard() {
+  document.documentElement.classList.remove('studio');
+  app.innerHTML = `<header id="nav"></header><main class="page">
+    <h1>Create</h1><p class="dim">Build your own world in Playerr Studio, script it, and publish it for everyone to play.</p>
+    <section class="section"><div class="section-head"><h2>Start a new room</h2></div><div class="tpl-grid" id="tpls"></div></section>
+    <section class="section"><div class="section-head"><h2>Start from a Playerr world</h2><span class="dim small">Make your own version of a premade world</span></div><div class="tpl-grid" id="pre"></div></section>
+    <section class="section"><div class="section-head"><h2>My rooms</h2></div><div class="grid" id="mine">${spinner()}</div></section></main>`;
+  renderNav('create');
+  const card = (t, href, img) => {
+    const c = el('a', { class: 'tpl', href });
+    c.innerHTML = `<div class="rthumb" style="background:${img ? `url('${img}') center/cover, ` : ''}${t.gradient}"></div><div class="t">${esc(t.name)}</div><div class="d">${esc(t.desc)}</div>`;
+    return c;
+  };
+  TEMPLATES.forEach(t => $('#tpls').append(card(t, '/studio.html?new=' + t.id)));
+  PREMADE.forEach(w => $('#pre').append(card(w, '/studio.html?copy=' + w.id, thumbFor(w.id))));
+  if (OFFLINE) { $('#mine').innerHTML = '<div class="empty">Sign in to save rooms.</div>'; return; }
+  const rooms = await byOwner(ME.pid).catch(() => []);
+  const mine = $('#mine'); mine.innerHTML = '';
+  if (!rooms.length) mine.innerHTML = '<div class="empty">You haven’t made any rooms yet. Pick a template above to start.</div>';
+  rooms.forEach(rm => {
+    const c = el('div', { class: 'rcard' });
+    c.innerHTML = `<div class="rthumb" style="background-image:url('${esc(rm.thumb || '')}')"></div><div class="rbody"><div class="rname">${esc(rm.name)}</div>
+      <div class="rmeta"><span>${rm.public === false ? '🔒 Private' : '🌍 Public'}</span><span>${fmtCount(rm.visits)} visits</span><span>${timeAgo(rm.updatedAt)}</span></div>
+      <div class="row" style="margin-top:.5rem"><a class="btn sm primary" href="/studio.html?room=${rm.id}">Edit</a><a class="btn sm ghost" href="/room.html?id=${rm.id}">View</a><button class="btn sm ghost del">Delete</button></div></div>`;
+    c.querySelector('.del').onclick = async () => {
+      if (!(await confirmBox('Delete this room?', `“${rm.name}” and all its photos will be permanently deleted. This can’t be undone.`, 'Delete', true))) return;
+      await deleteRoom(rm.id); c.remove(); toast('Room deleted');
+    };
+    mine.append(c);
+  });
+}
+
+/* ---------- the editor ---------- */
+async function openEditor() {
+  document.documentElement.classList.add('studio');
+  let roomId = qs.get('room'), meta = { name: 'Untitled room', desc: '', public: true, maxPlayers: 20 }, def, script = '';
+  app.innerHTML = `<div class="gate soft"><div class="gate-card">${spinner('Opening Studio…')}</div></div>`;
+  try {
+    if (roomId) {
+      const room = await getRoom(roomId);
+      if (!room) throw new Error('That room doesn’t exist.');
+      if (room.owner !== ME.pid) throw new Error('You can only edit your own rooms.');
+      const data = await getRoomData(roomId);
+      meta = { name: room.name, desc: room.desc, public: room.public !== false, maxPlayers: room.maxPlayers || 20, thumb: room.thumb };
+      def = data || { base: 'baseplate', parts: [] }; script = data?.script || '';
+    } else if (qs.get('copy')) {
+      const w = premade(qs.get('copy')); if (!w) throw new Error('Unknown world.');
+      const b = w.build(); def = b; script = b.script || ''; meta.name = 'My ' + w.name;
+    } else {
+      const t = TEMPLATES.find(x => x.id === qs.get('new')) || TEMPLATES[0];
+      def = t.def(); meta.name = 'My ' + t.name;
+      script = `// Welcome to your room's script! It runs when someone joins.\n// Open "Script Help" to ask Dash Lite to write code for you.\n\ngame.notify('Welcome to ${meta.name.replace(/'/g, '')}!');\n`;
+    }
+  } catch (e) {
+    app.innerHTML = `<div class="gate"><div class="gate-card"><div class="gate-icon">😕</div><h1>Can’t open this room</h1><p class="dim">${esc(e.message)}</p><a class="btn primary" href="/studio.html">Back to Create</a></div></div>`;
+    return;
+  }
+  const draftKey = 'playerr.draft.' + (roomId || 'new');
+  app.innerHTML = `<div class="st">
+    <div class="st-bar">
+      <a class="brand" href="/studio.html" title="Back to Create"><span class="logo-mark">P</span></a>
+      <div class="st-title" id="title" title="Rename">${esc(meta.name)}</div>
+      <div class="sep"></div>
+      <button class="tool mobile-only" id="tLeft"><span>☰</span>Explorer</button>
+      <button class="tool on" data-mode="select"><span>↖</span>Select</button>
+      <button class="tool" data-mode="translate"><span>✥</span>Move</button>
+      <button class="tool" data-mode="rotate"><span>⟳</span>Rotate</button>
+      <button class="tool" data-mode="scale"><span>⤢</span>Scale</button>
+      <div class="sep"></div>
+      ${[['box', '▭', 'Part'], ['sphere', '●', 'Sphere'], ['cylinder', '⬭', 'Cylinder'], ['wedge', '◺', 'Wedge'], ['cone', '▲', 'Cone'], ['torus', '◎', 'Ring'], ['spawn', '⊕', 'Spawn'], ['light', '💡', 'Light'], ['car', '🚗', 'Car']].map(([s, i, l]) => `<button class="tool" data-ins="${s}"><span>${i}</span>${l}</button>`).join('')}
+      <div class="sep"></div>
+      <button class="tool" id="tDup"><span>⧉</span>Duplicate</button><button class="tool" id="tDel"><span>🗑</span>Delete</button>
+      <button class="tool" id="tUndo"><span>↶</span>Undo</button><button class="tool" id="tRedo"><span>↷</span>Redo</button>
+      <div class="grow"></div>
+      <button class="tool mobile-only" id="tRight"><span>⚙</span>Properties</button>
+      <button class="btn sm ghost" id="tTest">▶ Test</button><button class="btn sm ghost" id="tSave">Save</button><button class="btn sm primary" id="tPub">Publish</button>
+    </div>
+    <div class="st-main" id="main">
+      <aside class="panel" id="pLeft"></aside>
+      <div class="viewport" id="vp"><canvas id="cv"></canvas><div class="vp-hint" id="hint">${isMobile() ? 'Drag to orbit · pinch to zoom · tap a part to select' : 'Right-drag to orbit · Shift-drag / middle to pan · WASD QE to fly · 1–4 tools · Ctrl+D duplicate · F focus'}</div></div>
+      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
+    </div></div>`;
+  const loadingGate = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Building your world…')}<div class="dim small" id="lstep"></div></div>` }); document.body.append(loadingGate);
+  const ed = new Editor($('#cv'), def);
+  const progress = (k, t) => { const s = loadingGate.querySelector('#lstep'); if (s) s.textContent = t || ''; };
+  await ed.init(progress);
+  loadingGate.remove();
+  const mountPanels = () => {
+    explorer($('#pLeft'), ed); properties($('#rProps'), ed);
+    worldPanel($('#rWorld'), ed, async d => {
+      const g = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Rebuilding the world…')}</div>` }); document.body.append(g);
+      await ed.rebuild(d, () => {}); mountPanels(); ed.changed(); g.remove();
+    });
+  };
+  mountPanels();
+  const code = codePanel($('#rScript'), { get: () => script, set: v => { script = v; }, onChange: () => { ed.dirty = true; } });
+  // right panel tabs
+  // only the panel's own tabs (the Script panel has its own Script / Script Help / API tabs inside it)
+  const topTabs = $('#pRight').querySelectorAll(':scope > .rtabs button');
+  topTabs.forEach(b => b.onclick = () => {
+    topTabs.forEach(x => x.classList.toggle('on', x === b));
+    $('#main').classList.remove('code-full');
+    if (b.dataset.r === 'script') $('#rScript').querySelector('.rtabs button[data-t="code"]')?.click();
+    ['props', 'world', 'script'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
+    $('#main').classList.toggle('code-open', b.dataset.r === 'script');
+    dispatchEvent(new Event('resize'));
+  });
+  // tools
+  const tools = app.querySelectorAll('[data-mode]');
+  const setMode = m => { tools.forEach(t => t.classList.toggle('on', t.dataset.mode === m)); if (m === 'select') { ed.gizmo.showX = ed.gizmo.showY = ed.gizmo.showZ = false; } else { ed.gizmo.showX = ed.gizmo.showY = ed.gizmo.showZ = true; ed.setMode(m); } };
+  tools.forEach(t => t.onclick = () => setMode(t.dataset.mode));
+  setMode('translate');
+  app.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => {
+    // a Car is a car-sized block in Studio (its front faces +Z); in the game it becomes a real drivable car in its colour
+    if (b.dataset.ins === 'car') ed.insert('box', { name: 'Car', car: true, size: [2.3, 1.1, 4.6], color: '#c8102e', material: 'smooth' });
+    else ed.insert(b.dataset.ins);
+    setMode('translate');
+  });
+  $('#tDup').onclick = () => ed.duplicate(); $('#tDel').onclick = () => ed.remove();
+  $('#tUndo').onclick = () => ed.undo(); $('#tRedo').onclick = () => ed.redo();
+  $('#tLeft').onclick = () => $('#pLeft').classList.toggle('open');
+  $('#tRight').onclick = () => $('#pRight').classList.toggle('open');
+  addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? ed.redo() : ed.undo(); }
+    else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); ed.redo(); }
+    else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); ed.duplicate(); }
+    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') ed.remove();
+    else if (e.key === 'f' || e.key === 'F') ed.focusSelected();
+    else if (!mod && ['1', '2', '3', '4'].includes(e.key)) setMode(['select', 'translate', 'rotate', 'scale'][e.key - 1]);
+  });
+  // title rename
+  $('#title').onclick = () => publishDialog(false);
+
+  const worldData = () => ({ ...ed.world.serialize() });
+  const thumb = () => { try { ed.world.render(0); return canvasThumb(ed.canvas); } catch { return null; } };
+  async function save(quiet) {
+    if (OFFLINE) { localStorage.setItem(draftKey, JSON.stringify({ meta, world: worldData(), script })); if (!quiet) toast('Saved on this device (offline preview)'); return; }
+    if (!roomId && !quiet) return publishDialog(true);
+    if (!roomId) return;
+    try {
+      meta.thumb = thumb() || meta.thumb;
+      await saveRoom(roomId, meta, worldData(), script);
+      ed.dirty = false; if (!quiet) toast('Saved', { kind: 'good' });
+    } catch (e) { toast('Couldn’t save: ' + e.message, { kind: 'bad' }); }
+  }
+  function publishDialog(andSave) {
+    const body = el('div');
+    body.innerHTML = `<label class="dim small">Name</label><input class="input" id="pn" maxlength="50" value="${esc(meta.name)}">
+      <label class="dim small" style="display:block;margin-top:.8rem">Description</label><textarea class="input" id="pd" rows="3" maxlength="1000" placeholder="What can people do here?">${esc(meta.desc || '')}</textarea>
+      <div class="row" style="margin-top:.8rem;justify-content:space-between"><label for="pp">Public — anyone can find and play it</label><label class="switch"><input type="checkbox" id="pp" ${meta.public ? 'checked' : ''}><i></i></label></div>
+      <div class="row" style="margin-top:.6rem;justify-content:space-between"><label for="pm">Max players</label><input class="input" type="number" id="pm" min="1" max="30" value="${meta.maxPlayers}" style="width:90px"></div>`;
+    modal({ title: andSave || roomId ? 'Publish room' : 'Room details', body, actions: [{ label: 'Cancel' }, { label: andSave || !roomId ? 'Save & publish' : 'Save', primary: true, onClick: async (close, btn) => {
+      const name = body.querySelector('#pn').value.trim();
+      if (name.length < 2) { toast('Give your room a name'); return false; }
+      meta = { ...meta, name, desc: body.querySelector('#pd').value.trim(), public: body.querySelector('#pp').checked, maxPlayers: Number(body.querySelector('#pm').value) || 20 };
+      $('#title').textContent = meta.name;
+      if (OFFLINE) { await save(); return; }
+      btn.disabled = true;
+      try {
+        meta.thumb = thumb() || meta.thumb;
+        roomId = await saveRoom(roomId, meta, worldData(), script);
+        history.replaceState(null, '', '/studio.html?room=' + roomId);
+        ed.dirty = false; localStorage.removeItem(draftKey);
+        toast(meta.public ? 'Published! Anyone can play it now.' : 'Saved as a private room.', { kind: 'good', actions: [{ label: 'View room', primary: true, onClick: () => open('/room.html?id=' + roomId, '_blank') }] });
+      } catch (e) { toast('Couldn’t publish: ' + e.message, { kind: 'bad' }); btn.disabled = false; return false; }
+    } }] });
+  }
+  $('#tSave').onclick = () => save();
+  $('#tPub').onclick = () => publishDialog(true);
+  $('#tTest').onclick = () => {
+    sessionStorage.setItem('playerr.test', JSON.stringify({ name: meta.name, world: { ...worldData(), script } }));
+    const w = open('/play.html?test=1' + (OFFLINE ? '&offline=1' : ''), '_blank');
+    if (!w) location.href = '/play.html?test=1';
+    code.log('info', 'Testing in a new tab…');
+  };
+  setInterval(() => { if (S.get('autosave') && ed.dirty) { localStorage.setItem(draftKey, JSON.stringify({ meta, world: worldData(), script, at: Date.now() })); if (roomId) save(true); } }, 60000);
+  addEventListener('beforeunload', e => { if (ed.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  // offer to restore an unsaved draft
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (d && d.at && !roomId) toast('You have an unsaved draft from ' + timeAgo(d.at) + '.', { actions: [{ label: 'Discard', onClick: () => localStorage.removeItem(draftKey) }, { label: 'Restore', primary: true, onClick: async () => { meta = d.meta; script = d.script; await ed.rebuild(d.world, () => {}); mountPanels(); code.refresh(); $('#title').textContent = meta.name; } }] });
+  } catch {}
+}
+
+main().catch(e => { console.error(e); toast('Something went wrong: ' + e.message, { kind: 'bad' }); });

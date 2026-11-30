@@ -1,0 +1,123 @@
+// Game side of room scripts: starts the sandbox worker, carries out what the script asks for, smooth
+// tweens, and a watchdog that stops scripts stuck in an endless loop.
+import * as THREE from 'three';
+
+const EASE = {
+  linear: t => t, in: t => t * t * t, out: t => 1 - (1 - t) ** 3,
+  inOut: t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2),
+  bounce: t => { const n = 7.5625, d = 2.75; if (t < 1 / d) return n * t * t; if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75; if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375; return n * (t -= 2.625 / d) * t + 0.984375; },
+};
+
+export class ScriptHost {
+  // hooks: { player, hud: {notify, big, chat, stat}, audio, env, log(kind, text, line) }
+  constructor(world, hooks) { this.world = world; this.h = hooks; this.tweens = []; this.idMap = new Map(); }
+  start(code) {
+    this.stop();
+    if (!code || !code.trim()) return;
+    this.worker = new Worker(new URL('./sandbox-worker.js', import.meta.url));
+    this.worker.onmessage = e => this.handle(e.data);
+    this.worker.onerror = e => { this.h.log?.('error', e.message || 'Script error'); e.preventDefault(); };
+    const parts = [...this.world.parts.values()].filter(p => !p.data.locked).map(({ data: d }) => ({ id: d.id, name: d.name, shape: d.shape, pos: d.pos, rot: d.rot, size: d.size, color: d.color, material: d.material, anchored: d.anchored, collide: d.collide, transparency: d.transparency }));
+    this.worker.postMessage({ t: 'init', code, parts, player: { name: this.h.playerName || 'Player' } });
+    this.pong = performance.now();
+    this.tickTimer = setInterval(() => this.tick(), 100);
+    this.h.log?.('info', 'Script started');
+  }
+  stop() {
+    clearInterval(this.tickTimer);
+    this.worker?.terminate(); this.worker = null; this.tweens = [];
+  }
+  post(m) { this.worker?.postMessage(m); }
+  tick() {
+    if (!this.worker) return;
+    if (performance.now() - this.pong > 4000) {
+      this.stop(); this.h.log?.('error', 'Script stopped: it stopped responding (probably an endless loop without game.wait).');
+      return;
+    }
+    const p = this.h.player?.body.pos;
+    this.post({ t: 'tick', pos: p ? [p.x, p.y, p.z] : [0, 0, 0], health: this.h.player?.health ?? 100 });
+  }
+  touched(part) { if (part && !part.locked) this.post({ t: 'touch', id: part.id }); }
+  key(code) { const k = code.replace(/^Key/, '').replace(/^Digit/, ''); this.post({ t: 'key', key: k }); }
+  playerJoined(name) { this.post({ t: 'join', name }); }
+  chatted(name, text) { this.post({ t: 'chat', name, text }); }
+  handle(m) {
+    const W = this.world, P = this.h.player;
+    switch (m.t) {
+      case 'pong': this.pong = performance.now(); break;
+      case 'set': W.updatePart(m.id, m.props); break;
+      case 'spawn': W.addPart({ ...m.part, id: m.id }); break;
+      case 'destroy': W.removePart(m.id); break;
+      case 'tween': this.addTween(m); break;
+      case 'sound': this.h.audio?.play(m.kind); break;
+      case 'env':
+        if (m.time != null && isFinite(m.time)) W.env.setTime(m.time);
+        if (m.gravity != null && isFinite(m.gravity)) W.physics.gravity = Math.max(0, Math.min(200, m.gravity));
+        break;
+      case 'ui':
+        if (m.op === 'notify') this.h.hud?.notify(m.text, m.s);
+        else if (m.op === 'big') this.h.hud?.big(m.text, m.s);
+        else if (m.op === 'chat') this.h.hud?.chat(m.text);
+        else if (m.op === 'stat') this.h.hud?.stat(m.name, m.value);
+        break;
+      case 'player':
+        if (!P) break;
+        if (m.op === 'teleport' && m.v) { P.body.pos.fromArray(m.v); P.body.vel.set(0, 0, 0); }
+        else if (m.op === 'speed') { P.walk = Math.max(0, Math.min(60, m.v)); P.run = P.walk * 1.8; }
+        else if (m.op === 'jump') P.jumpV = Math.max(0, Math.min(60, m.v));
+        else if (m.op === 'respawn') P.respawn();
+        else if (m.op === 'kill') P.kill();
+        else if (m.op === 'damage') P.damage(m.v);
+        else if (m.op === 'heal') P.health = Math.min(100, P.health + (m.v || 0));
+        else if (m.op === 'checkpoint' && m.v) P.checkpoint = new THREE.Vector3(m.v[0], m.v[1] + 1.5, m.v[2]);
+        break;
+      case 'log': this.h.log?.('log', m.text); break;
+      case 'error': this.h.log?.('error', m.text, m.line); break;
+    }
+  }
+  addTween(m) {
+    const e = this.world.parts.get(m.id); if (!e) return;
+    const from = { pos: [...e.data.pos], rot: [...e.data.rot] };
+    this.tweens = this.tweens.filter(t => !(t.id === m.id && Object.keys(m.props).some(k => k in t.props)));
+    this.tweens.push({ id: m.id, seq: m.seq, from, props: m.props, t0: performance.now(), ms: m.ms, ease: EASE[m.ease] || EASE.inOut });
+  }
+  // called every frame by the game
+  update() {
+    if (!this.tweens.length) return;
+    const now = performance.now();
+    this.tweens = this.tweens.filter(tw => {
+      const k = tw.ms ? Math.min(1, (now - tw.t0) / tw.ms) : 1, e = tw.ease(k), props = {};
+      if (tw.props.pos) props.pos = tw.from.pos.map((v, i) => v + (tw.props.pos[i] - v) * e);
+      if (tw.props.rot) props.rot = tw.from.rot.map((v, i) => v + (tw.props.rot[i] - v) * e);
+      if (k >= 1) Object.assign(props, tw.props);    // colour, size… apply at the end
+      if (Object.keys(props).length) this.world.updatePart(tw.id, props);
+      if (k >= 1) { this.post({ t: 'tweenDone', seq: tw.seq }); return false; }
+      return true;
+    });
+  }
+}
+
+// The scripting reference shown in Studio (and given to Dash Lite for Script Help)
+export const API_DOC = `Playerr room scripts are JavaScript. They run once when the room starts. Use await game.wait(seconds) inside loops.
+Parts (found by their Name in the Explorer):
+  const door = game.part('Door')            // first part with that name, or null
+  game.parts('Coin')                         // every part with that name
+  door.position / rotation / size            // {x, y, z}  (rotation in degrees)
+  door.set({ color: '#ff0000', material: 'neon', transparency: 0.5, collide: false, kill: true })
+  door.moveTo(x, y, z); door.moveBy(0, 5, 0); door.rotateTo(0, 90, 0)
+  await door.tween({ position: [0, 10, 0], rotation: [0, 180, 0] }, 2, 'inOut')   // eases: linear in out inOut bounce
+  door.onTouch((player, part) => { ... })    // or game.onTouch('Coin', fn) for every part named Coin
+  door.clone({ position: [5, 2, 0] }); door.destroy()
+  game.spawn({ shape: 'sphere', position: [0, 20, 0], size: [2, 2, 2], color: '#ffd700', material: 'gold', anchored: false })
+  shapes: box sphere cylinder wedge cone torus · materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade
+Player:
+  game.player.position · game.player.health · game.player.name
+  game.player.teleport(x, y, z) · setSpeed(16) · setJump(12) · respawn() · kill() · damage(10) · heal(10) · setCheckpoint(part)
+Events and timing:
+  game.onStart(fn) · game.onKey('E', fn) · game.onPlayerJoin(p => …) · game.onChat(m => …)
+  await game.wait(1) · game.after(2, fn) · game.every(0.5, fn) · game.random(a, b) · game.randomInt(a, b)
+Screen and sound:
+  game.notify('Hello!') · game.showText('YOU WIN', 3) · game.chat('System message') · game.stat('Coins', 5)
+  game.sound('coin' | 'win' | 'hit' | 'jump' | 'click' | 'splash' | 'error')
+World: game.setTime(18.5) · game.setGravity(24)
+Debug: print('text') shows in the Output panel.`;

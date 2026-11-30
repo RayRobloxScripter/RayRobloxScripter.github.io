@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" class="game">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0d12">
+  <title>Playing · Playerr</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/game.css">
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+  <script type="module" src="/js/pages/play.js"></script>
+</head>
+<body>
+  <canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+  <div id="labels" class="labels"></div>
+  <div id="vignette" class="vignette hide"></div>
+  <div id="grain" class="grain hide"></div>
+  <div id="hud" class="hud hide">
+    <div class="hud-top">
+      <button class="hbtn" id="menuBtn" aria-label="Menu">☰</button>
+      <button class="hbtn" id="chatBtn" aria-label="Chat">💬</button>
+      <button class="hbtn" id="emoteBtn" aria-label="Emotes (G)" title="Emotes (G)">💃</button>
+    </div>
+    <div class="fps hide" id="fps"></div>
+    <div class="chatbox" id="chatbox">
+      <div class="chat-log" id="chatLog" aria-live="polite"></div>
+      <form class="chat-in hide" id="chatForm"><input id="chatIn" maxlength="200" placeholder="Press Enter to chat" autocomplete="off"></form>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="notice-stack" id="notices"></div>
+    <div class="health" id="health"><i style="width:100%"></i></div>
+    <div class="crosshair" id="crosshair"></div>
+    <div class="car-hint hide" id="carHint"></div>
+    <div class="car-panel hide" id="carPanel"><div class="speed"><b id="carSpeed">0</b><span>km/h</span></div><div class="fuel"><span>⛽</span><div class="fuel-track"><i id="fuelBar"></i></div><span id="fuelPct">100%</span></div><div class="fuel"><span>🔧</span><div class="fuel-track"><i id="hpBar"></i></div><span id="hpPct">100%</span></div></div>
+    <div class="car-btns"><button class="hbtn wide hide" id="carBtn">🚗 Drive</button><button class="hbtn wide hide" id="fuelBtn">⛽ Hold to fill / fix</button><button class="hbtn wide hide" id="towBtn">🛻 Tow</button></div>
+  </div>
+  <div id="loading" class="loading">
+    <div class="load-card">
+      <div class="gate-logo" style="justify-content:center"><span class="logo-mark">P</span><span>Playerr</span></div>
+      <h1 id="loadName">Loading…</h1>
+      <p id="loadDesc"></p>
+      <div class="load-bar"><i id="loadBar"></i></div>
+      <div class="load-step" id="loadStep">Getting ready…</div>
+    </div>
+  </div>
+</body>
+</html>
