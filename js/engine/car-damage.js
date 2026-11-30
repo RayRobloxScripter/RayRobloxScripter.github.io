@@ -142,7 +142,7 @@ export class CarBody {
     }
     for (const p of this.smoke) {
       if (p.age >= p.life) { if (p.s.visible) p.s.visible = false; continue; }
-      p.age += dt; const t = p.age / p.life;
+      p.age += dt; const t = Math.min(1, p.age / p.life);   // past 1, (1 - t) ** 1.3 is NaN and bloom smears it into black squares
       p.s.position.addScaledVector(p.v, dt); p.v.x += (W.env?.windX || 0.3) * dt;
       p.s.scale.setScalar(0.6 + t * 2.4); p.s.material.opacity = Math.min(1, t / 0.12) * (1 - t) ** 1.3 * (this.health < 0.2 ? 0.85 : 0.6);
     }
