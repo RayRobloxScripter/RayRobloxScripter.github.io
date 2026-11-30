@@ -14,6 +14,11 @@ const AsyncFunction = (async () => {}).constructor;
 const parts = new Map();               // id → state
 let player = { pos: [0, 0, 0], health: 100, name: 'Player' };
 const touchHandlers = new Map(), keyHandlers = new Map(), startHandlers = [], joinHandlers = [], chatHandlers = [];
+// multiplayer: everyone in this server, the host, shared state and events
+let roster = [], me = { id: '', name: 'Player' }, host = true, server = { id: '', maxPlayers: 1, locked: false, access: 'public' };
+const shared = new Map(), sharedHandlers = new Map(), eventHandlers = new Map(), leaveHandlers = [], hostHandlers = [];
+const fire = (list, ...a) => (list || []).forEach(h => run(h, ...a));
+const pub = p => ({ id: p.id, name: p.name, position: asVec(p.pos || [0, 0, 0]), isHost: roster[0]?.id === p.id, isMe: p.id === me.id });
 let tweenSeq = 0; const tweenDone = new Map();
 const toArr = v => Array.isArray(v) ? v.slice(0, 3).map(Number) : v && typeof v === 'object' ? [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0] : null;
 const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
@@ -99,7 +104,43 @@ const game = {
   setTime(h) { send({ t: 'env', time: Number(h) }); },
   setGravity(g) { send({ t: 'env', gravity: Number(g) }); },
   log: (...a) => send({ t: 'log', text: a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ') }),
+
+  // ---- multiplayer ----
+  get me() { return { id: me.id, name: me.name }; },
+  players() { return roster.map(pub); },
+  player_(nameOrId) { const p = roster.find(x => x.id === nameOrId || x.name === nameOrId); return p ? pub(p) : null; },
+  get playerCount() { return roster.length; },
+  get isHost() { return host; },
+  onBecomeHost(fn) { hostHandlers.push(fn); if (host) run(fn); },
+  onPlayerLeave(fn) { leaveHandlers.push(fn); },
+  // shared state: the same for everyone in the server (numbers, text, lists, objects)
+  shared: Object.freeze({
+    get(key) { const v = shared.get(String(key)); return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); },
+    set(key, value) {
+      key = String(key); value = value === undefined ? null : JSON.parse(JSON.stringify(value));
+      const changed = JSON.stringify(shared.get(key)) !== JSON.stringify(value);
+      shared.set(key, value); send({ t: 'shared', k: key, v: value });
+      if (changed) { fire(sharedHandlers.get(key), value); fire(sharedHandlers.get('*'), key, value); }
+    },
+    onChange(key, fn) { key = String(key); if (!sharedHandlers.has(key)) sharedHandlers.set(key, []); sharedHandlers.get(key).push(fn); if (shared.has(key)) run(fn, shared.get(key)); },
+    all() { return Object.fromEntries(shared); },
+  }),
+  // events: sent to every player in the server (you too)
+  broadcast(name, data) { send({ t: 'broadcast', name: String(name), data: data ?? null }); },
+  on(name, fn) { name = String(name); if (!eventHandlers.has(name)) eventHandlers.set(name, []); eventHandlers.get(name).push(fn); },
+  // the server itself: who can join
+  server: Object.freeze({
+    get id() { return server.id; }, get maxPlayers() { return server.maxPlayers; }, get locked() { return !!server.locked; }, get access() { return server.access || 'public'; },
+    lock() { send({ t: 'server', op: 'lock' }); server.locked = true; },          // no one new can join (players who drop can reconnect)
+    unlock() { send({ t: 'server', op: 'unlock' }); server.locked = false; },
+    allowReconnect(on = true) { send({ t: 'server', op: 'reconnect', v: !!on }); },
+    friendsOnly() { send({ t: 'server', op: 'access', v: 'friends' }); server.access = 'friends'; },   // only the host's friends
+    inviteOnly() { send({ t: 'server', op: 'access', v: 'invite' }); server.access = 'invite'; },
+    makePublic() { send({ t: 'server', op: 'access', v: 'public' }); server.access = 'public'; },
+    closed() { this.lock(); this.allowReconnect(false); },                           // no one else at all, not even reconnects
+  }),
 };
+game.playerNamed = game.player_; delete game.player_;
 Object.freeze(game.player); Object.freeze(game);
 
 function report(e) {
@@ -115,12 +156,21 @@ self.onmessage = e => {
   if (m.t === 'init') {
     for (const p of m.parts) parts.set(p.id, p);
     player = { ...player, ...m.player };
+    if (m.me) me = m.me; if (m.roster) roster = m.roster; if (m.server) server = { ...server, ...m.server }; host = m.host !== false;
+    for (const [k, v] of Object.entries(m.shared || {})) shared.set(k, v);
     let fn;
     try { fn = new AsyncFunction('game', 'print', 'vec', m.code); }
     catch (err) { report(err); return; }
     fn(game, game.log, vec).then(() => startHandlers.forEach(h => run(h)), report);
   } else if (m.t === 'tick') {
     player.pos = m.pos; player.health = m.health;
+    if (m.roster) {
+      const before = new Map(roster.map(p => [p.id, p.name]));
+      roster = m.roster;
+      for (const [id, name] of before) if (!roster.some(p => p.id === id)) fire(leaveHandlers, { id, name });
+    }
+    if (m.host != null && m.host !== host) { host = m.host; if (host) fire(hostHandlers); }
+    if (m.server) server = { ...server, ...m.server };
     send({ t: 'pong' });
   } else if (m.t === 'touch') {
     const who = { name: player.name, position: asVec(player.pos) }, s = parts.get(m.id);
@@ -130,7 +180,13 @@ self.onmessage = e => {
     (keyHandlers.get(m.key.toLowerCase()) || []).forEach(h => run(h));
   } else if (m.t === 'tweenDone') {
     tweenDone.get(m.seq)?.(); tweenDone.delete(m.seq);
-  } else if (m.t === 'join') joinHandlers.forEach(h => run(h, { name: m.name }));
+  } else if (m.t === 'join') joinHandlers.forEach(h => run(h, { name: m.name, id: m.id }));
   else if (m.t === 'chat') chatHandlers.forEach(h => run(h, { name: m.name, text: m.text }));
+  else if (m.t === 'shared') {
+    const old = JSON.stringify(shared.get(m.k)), now = JSON.stringify(m.v);
+    shared.set(m.k, m.v);
+    if (old !== now) { fire(sharedHandlers.get(m.k), m.v); fire(sharedHandlers.get('*'), m.k, m.v); }
+  }
+  else if (m.t === 'event') fire(eventHandlers.get(m.name), m.data, m.from || {});
   else if (m.t === 'moved') { const s = parts.get(m.id); if (s) s.pos = m.pos; }
 };

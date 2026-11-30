@@ -47,7 +47,7 @@ async function main() {
     fr.forEach(f => {
       const on = f.status?.online, room = f.status?.room;
       const r = row(f.pid, f.username, `<span class="dot ${on ? 'on' : ''}"></span>${on ? (room ? 'Playing ' + esc(room.name) : 'Online') : 'Offline'}`);
-      if (on && room?.id) r.append(el('a', { class: 'btn sm primary', href: room.id.startsWith('w_') ? '/play.html?world=' + room.id.slice(2) : '/play.html?room=' + room.id }, 'Join'));
+      if (on && room?.id) r.append(el('a', { class: 'btn sm primary', href: (room.id.startsWith('w_') ? '/play.html?world=' + room.id.slice(2) : '/play.html?room=' + room.id) + (room.server ? '&server=' + room.server : '') }, 'Join'));
       const u = el('button', { class: 'btn sm ghost' }, 'Unfriend'); u.onclick = async () => { await unfriend(f.pid); r.remove(); }; r.append(u);
       box.append(r);
     });

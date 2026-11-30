@@ -19,6 +19,8 @@ import { preload, EMOTES } from '../engine/character.js';
 import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
+import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
+import { listFriends } from '../core/friends.js';
 
 const qs = new URLSearchParams(location.search);
 const loadBar = $('#loadBar'), loadStep = $('#loadStep');
@@ -75,36 +77,83 @@ async function main() {
   const labels = new CSS2DRenderer({ element: $('#labels') });
   const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
 
-  // scripts
+  // scripts (started once we know who's in the server)
   const scripts = new ScriptHost(world, { player, audio, playerName: ME.profile.username, hud, log: (k, t, line) => { if (k === 'error') { console.warn('[Room script]', t, line ? 'line ' + line : ''); if (src.test) hud.notify('Script error' + (line ? ' (line ' + line + ')' : '') + ': ' + t); } } });
-  scripts.start(src.def.script);
 
-  // multiplayer + chat
-  let mp = null, chat = null;
+  // pick a server, then multiplayer + chat in it
+  let mp = null, chat = null, channel = null, sid = qs.get('server'), sk = src.key, meta = {};
+  const shared = {};
   if (!OFFLINE && !src.test) {
     const { Multiplayer } = await import('../engine/multiplayer.js');
     const { Chat } = await import('../engine/chat.js');
-    mp = new Multiplayer(world, src.key, ME, {
-      onJoin: (pid, n) => { hud.sys(`${n} joined`); scripts.playerJoined(n); },
-      onLeave: (pid, n) => hud.sys(`${n} left`),
-      onChange: () => hud.board(),
-    });
-    try { await mp.start(avatar, src.maxPlayers); }
-    catch (e) { return fail(e.message); }
-    if (S.get('chat')) chat = new Chat(src.key, ME, m => {
+    const joining = () => { progress(0.95, 'Joining a server…'); $('#loadName').textContent = 'Joining a server…'; };
+    progress(0.94, 'Finding a server…');
+    if (sid) {
+      const why = await joinProblem(serverKey(src.key, sid), src.maxPlayers).catch(() => null);
+      if (why === 'full') { joining(); hud.later = 'That server was full, so you joined another one.'; sid = null; }
+      else if (why) return fail(why);
+    }
+    const tried = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!sid) sid = await pickServer(src.key, src.maxPlayers, { onSkip: joining, avoid: tried });
+      sk = serverKey(src.key, sid);
+      mp = new Multiplayer(world, sk, ME, {
+        onJoin: (pid, n) => { hud.sys(`${n} joined`); scripts.playerJoined(n, pid); },
+        onLeave: (pid, n) => hud.sys(`${n} left`),
+        onChange: () => hud.board(),
+        onKicked: () => kicked(),
+      });
+      try { await mp.start(avatar, src.maxPlayers); break; }
+      catch (e) {
+        mp = null;
+        if (qs.get('server') && sid === qs.get('server') && !e.full) return fail(e.message);
+        tried.push(sid); sid = null; joining();
+        if (attempt === 3) return fail('Every server is full or has a game in progress. Try again in a minute.');
+      }
+    }
+    meta = (await getServer(sk).catch(() => null)) || {};
+    watchServer(sk, m => { meta = m; });
+    if (S.get('chat')) chat = new Chat(sk, ME, m => {
       hud.chatLine(m.n, m.text, m.by === ME.pid);
       if (m.by !== ME.pid) { mp.bubble(m.by, m.text); scripts.chatted(m.n, m.text); }
       else if (S.get('bubbles')) hud.myBubble(m.text);
     });
-    if (src.room) { addVisit(src.room.id); setPlaying({ id: src.room.id, name: src.room.name }); }
-    else setPlaying({ id: src.key, name: src.name });
-    addEventListener('pagehide', () => { mp.stop(); chat?.stop(); setPlaying(null); });
+    channel = new ServerChannel(sk, (k, v) => { shared[k] = v; scripts.sharedChanged(k, v); }, (n, d, from) => scripts.eventReceived(n, d, from));
+    if (src.room) addVisit(src.room.id);
+    setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
+    addEventListener('pagehide', () => { mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
+    watchInvites(inv => hud.invite(inv));
   }
+  // what scripts see of the server (one-player stand-in when testing / offline)
+  const meInfo = { id: ME.pid || 'me', name: ME.profile.username };
+  scripts.h.net = mp ? {
+    me: meInfo, roster: pos => mp.roster(pos), isHost: () => mp.isHost(), sharedNow: () => shared,
+    server: () => ({ id: sid, maxPlayers: src.maxPlayers, locked: !!meta.locked, access: meta.access || 'public' }),
+    setState: (k, v) => channel.setState(k, v), emit: (n, d) => channel.emit(n, d),
+    serverOp: (op, v) => {
+      const patch = op === 'lock' ? { locked: true } : op === 'unlock' ? { locked: false } : op === 'reconnect' ? { reconnect: !!v }
+        : op === 'access' ? (v === 'friends' ? { access: 'friends', friendsOf: ME.pid } : { access: v === 'invite' ? 'invite' : 'public' }) : null;
+      if (patch) setMeta(sk, patch).catch(e => console.warn('[Room script] server', e.message));
+    },
+  } : {
+    me: meInfo, roster: pos => [{ id: meInfo.id, name: meInfo.name, pos, me: true }], isHost: () => true, sharedNow: () => shared,
+    server: () => ({ id: 'test', maxPlayers: src.maxPlayers, locked: !!meta.locked, access: 'public' }),
+    setState: (k, v) => { shared[k] = v; }, emit: (n, d) => setTimeout(() => scripts.eventReceived(n, d, meInfo), 0),
+    serverOp: op => { if (op === 'lock' || op === 'unlock') meta.locked = op === 'lock'; },
+  };
+  scripts.start(src.def.script);
+  // removed by the room / server owner: leave immediately
+  const kicked = () => {
+    mp?.stop(); chat?.stop(); channel?.stop(); scripts.stop(); setPlaying(null); input.enabled = false;
+    if (input.locked) document.exitPointerLock();
+    document.body.append(el('div', { class: 'loading', style: { zIndex: 99 }, html: `<div class="load-card"><div class="gate-icon">🚫</div><h1>You were removed</h1><p>The owner removed you from this server.</p><a class="btn primary" href="${src.back || '/index.html'}">Back</a></div>` }));
+  };
   // drivable cars (worlds that have them)
-  const cars = new Vehicles(world, { audio, cam, input, player, me: ME, hud, net: !OFFLINE && !src.test && (world.def.cars?.length || [...world.parts.values()].some(e => e.data.car)) ? new VehicleNet(src.key, ME) : null });
+  const cars = new Vehicles(world, { audio, cam, input, player, me: ME, hud, net: !OFFLINE && !src.test && (world.def.cars?.length || [...world.parts.values()].some(e => e.data.car)) ? new VehicleNet(sk, ME) : null });
   await cars.init().catch(e => console.warn('[Playerr] cars', e));
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
-  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars });
+  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta });
+  if (hud.later) setTimeout(() => hud.notify(hud.later, 5), 1500);
   if (OFFLINE) window.__plr = { world, player, cam, input, cars };   // local testing only
 
   // done loading
@@ -174,6 +223,13 @@ function makeHud() {
     notify(text, s = 3) { const n = el('div', { class: 'notice', text }); notices.append(n); setTimeout(() => n.remove(), s * 1000); },
     big(text, s = 3) { const b = el('div', { class: 'bigtext', text }); $('#hud').append(b); setTimeout(() => b.remove(), s * 1000); },
     stat(name, value) { stats.set(name, value); hud.board(); },
+    // someone invited me to a game: join or decline
+    invite(inv) {
+      toast(`${inv.n || 'Someone'} invited you to ${inv.title}${inv.server ? ' (' + inv.server + ')' : ''}`, { ms: 30000, actions: [
+        { label: 'Decline', onClick: () => dismissInvite(inv.id) },
+        { label: 'Join', primary: true, onClick: async () => { await dismissInvite(inv.id); location.href = inv.link; } },
+      ] });
+    },
     health(h) { $('#health i').style.width = h + '%'; },
     died(reason) { const d = el('div', { class: 'died', text: reason || 'You died' }); $('#hud').append(d); hud.health(0); setTimeout(() => d.remove(), 2100); },
     fps(f, world) {
@@ -290,7 +346,10 @@ async function openMenu(c) {
 }
 async function playersTab(body, c) {
   const list = [{ pid: ME.pid, name: ME.profile.username, me: true }, ...(c.mp?.players() || [])];
-  body.innerHTML = `<div class="dim small" style="margin-bottom:.6rem">${list.length} in this room</div>`;
+  const meta = c.meta?.() || {}, sk = c.sk?.();
+  const canKick = !OFFLINE && c.mp && (c.src.room?.owner === ME.pid || meta.owner === ME.pid);
+  body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:.6rem"><span class="dim small">${list.length} in this server${meta.private ? ' · 🔒 ' + esc(meta.name || 'Private room') : ''}${meta.locked ? ' · game in progress (locked)' : ''}</span>${c.mp ? '<button class="btn sm ghost" id="invBtn">Invite friends</button>' : ''}</div>`;
+  body.querySelector('#invBtn')?.addEventListener('click', () => inviteFriends(c));
   for (const p of list) {
     const row = el('div', { class: 'prow' });
     row.innerHTML = `<span class="pfp" style="background:${avatarColor(p.pid)}">${esc(initials(p.name))}</span><div class="grow"><b>${esc(p.name)}${p.me ? ' (you)' : ''}</b></div>`;
@@ -310,8 +369,35 @@ async function playersTab(body, c) {
       };
     };
     relation(p.pid).then(paint).catch(() => paint('none'));
+    if (canKick) {
+      const k = el('button', { class: 'btn sm danger' }, 'Kick'); act.append(k);
+      k.onclick = async () => { k.disabled = true; try { await kick(sk, p.pid); c.mp.drop(p.pid); row.remove(); toast(`${p.name} was removed from the server`); } catch (e) { toast('Couldn’t kick: ' + e.message, { kind: 'bad' }); k.disabled = false; } };
+    }
   }
 }
+// invite friends to this exact server (they get a Join / Decline prompt)
+async function inviteFriends(c) {
+  const body = el('div', { html: spinnerHtml() });
+  const m = modal({ title: 'Invite friends', body, actions: [{ label: 'Close' }] });
+  const friends = await listFriends().catch(() => []);
+  body.innerHTML = friends.length ? '' : '<p class="dim">No friends yet — add people from the Players list.</p>';
+  const meta = c.meta?.() || {};
+  for (const f of friends) {
+    const row = el('div', { class: 'prow' });
+    row.innerHTML = `<span class="pfp" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}</span><div class="grow"><b>${esc(f.username)}</b><div class="dim small">${f.status?.online ? 'Online' : 'Offline'}</div></div>`;
+    const b = el('button', { class: 'btn sm primary' }, 'Invite'); row.append(b); body.append(row);
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        if (meta.owner === ME.pid) await setMeta(c.sk(), { [`invited/${f.pid}`]: true });
+        await invite(f.pid, { title: c.src.name, link: linkFor(c.src.room ? c.src.room.id : c.src.key, c.sid()), server: meta.name || '' });
+        b.textContent = 'Invited ✓';
+      } catch (e) { toast('Couldn’t invite: ' + e.message, { kind: 'bad' }); b.disabled = false; }
+    };
+  }
+  return m;
+}
+const spinnerHtml = () => '<div class="spin-wrap"><div class="spinner"></div></div>';
 function settingsTab(body, c) {
   const q = (key, label, html) => `<label for="q_${key}">${label}</label>${html}`;
   const s = S.load();

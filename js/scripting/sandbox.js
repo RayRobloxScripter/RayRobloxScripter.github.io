@@ -18,7 +18,9 @@ export class ScriptHost {
     this.worker.onmessage = e => this.handle(e.data);
     this.worker.onerror = e => { this.h.log?.('error', e.message || 'Script error'); e.preventDefault(); };
     const parts = [...this.world.parts.values()].filter(p => !p.data.locked).map(({ data: d }) => ({ id: d.id, name: d.name, shape: d.shape, pos: d.pos, rot: d.rot, size: d.size, color: d.color, material: d.material, anchored: d.anchored, collide: d.collide, transparency: d.transparency }));
-    this.worker.postMessage({ t: 'init', code, parts, player: { name: this.h.playerName || 'Player' } });
+    const net = this.h.net;
+    this.worker.postMessage({ t: 'init', code, parts, player: { name: this.h.playerName || 'Player' },
+      me: net?.me, roster: net?.roster(this.myPos()), host: net ? net.isHost() : true, server: net?.server(), shared: net?.sharedNow?.() || {} });
     this.pong = performance.now();
     this.tickTimer = setInterval(() => this.tick(), 100);
     this.h.log?.('info', 'Script started');
@@ -34,12 +36,16 @@ export class ScriptHost {
       this.stop(); this.h.log?.('error', 'Script stopped: it stopped responding (probably an endless loop without game.wait).');
       return;
     }
-    const p = this.h.player?.body.pos;
-    this.post({ t: 'tick', pos: p ? [p.x, p.y, p.z] : [0, 0, 0], health: this.h.player?.health ?? 100 });
+    const net = this.h.net;
+    this.post({ t: 'tick', pos: this.myPos(), health: this.h.player?.health ?? 100, roster: net?.roster(this.myPos()), host: net ? net.isHost() : true, server: net?.server() });
   }
+  myPos() { const p = this.h.player?.body.pos; return p ? [p.x, p.y, p.z] : [0, 0, 0]; }
+  // from the server (other players)
+  sharedChanged(k, v) { this.post({ t: 'shared', k, v }); }
+  eventReceived(name, data, from) { this.post({ t: 'event', name, data, from }); }
   touched(part) { if (part && !part.locked) this.post({ t: 'touch', id: part.id }); }
   key(code) { const k = code.replace(/^Key/, '').replace(/^Digit/, ''); this.post({ t: 'key', key: k }); }
-  playerJoined(name) { this.post({ t: 'join', name }); }
+  playerJoined(name, id) { this.post({ t: 'join', name, id }); }
   chatted(name, text) { this.post({ t: 'chat', name, text }); }
   handle(m) {
     const W = this.world, P = this.h.player;
@@ -71,6 +77,9 @@ export class ScriptHost {
         else if (m.op === 'heal') P.health = Math.min(100, P.health + (m.v || 0));
         else if (m.op === 'checkpoint' && m.v) P.checkpoint = new THREE.Vector3(m.v[0], m.v[1] + 1.5, m.v[2]);
         break;
+      case 'shared': this.h.net?.setState(m.k, m.v); break;
+      case 'broadcast': this.h.net?.emit(m.name, m.data); break;
+      case 'server': this.h.net?.serverOp(m.op, m.v); break;
       case 'log': this.h.log?.('log', m.text); break;
       case 'error': this.h.log?.('error', m.text, m.line); break;
     }
@@ -120,4 +129,13 @@ Screen and sound:
   game.notify('Hello!') · game.showText('YOU WIN', 3) · game.chat('System message') · game.stat('Coins', 5)
   game.sound('coin' | 'win' | 'hit' | 'jump' | 'click' | 'splash' | 'error')
 World: game.setTime(18.5) · game.setGravity(24)
+Multiplayer (everyone in this server runs the same script; let the host run the game):
+  game.me → {id, name} · game.players() → [{id, name, position, isHost, isMe}] · game.playerCount · game.playerNamed('Ann')
+  game.isHost · game.onBecomeHost(fn) · game.onPlayerJoin(p => …) · game.onPlayerLeave(p => …)
+  game.shared.set('phase', 'seek') · game.shared.get('phase') · game.shared.onChange('phase', v => …)   // same for everyone
+  game.broadcast('found', { id }) · game.on('found', (data, from) => …)                                  // events to everyone
+Server (who can join):
+  game.server.lock() / unlock()        // lock when a round starts: no one new can join (people who drop can reconnect)
+  game.server.allowReconnect(false)   // …and nobody can reconnect either · game.server.closed() does both
+  game.server.friendsOnly() · inviteOnly() · makePublic() · game.server.locked · game.server.maxPlayers · game.server.id
 Debug: print('text') shows in the Output panel.`;

@@ -2,6 +2,7 @@
 import { el, esc, $, avatarColor, initials, toast } from './ui.js';
 import { ME, signOut } from './auth.js';
 import { watchRequests, accept, decline } from './friends.js';
+import { watchInvites, dismissInvite } from './servers.js';
 import * as S from './settings-store.js';
 
 export function renderNav(active = '') {
@@ -15,6 +16,7 @@ export function renderNav(active = '') {
       <a href="/index.html" class="${active === 'home' ? 'on' : ''}">Discover</a>
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}">Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}">Friends <b class="badge hide" id="reqBadge"></b></a>
+      <a href="/private.html" class="${active === 'private' ? 'on' : ''}">Private Rooms</a>
     </nav>
     <form class="search" id="navSearch" role="search"><input name="q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off"></form>
     <div class="me" id="meBtn" tabindex="0" role="button" aria-label="Account menu">
@@ -38,9 +40,10 @@ export function renderNav(active = '') {
       <a href="/index.html" class="${active === 'home' ? 'on' : ''}"><span>🏠</span>Discover</a>
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}"><span>🛠️</span>Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}"><span>👥</span>Friends</a>
+      <a href="/private.html" class="${active === 'private' ? 'on' : ''}"><span>🔒</span>Private</a>
       <a href="/settings.html" class="${active === 'settings' ? 'on' : ''}"><span>⚙️</span>Settings</a>` }));
   }
-  if (ME && !ME.offline) watchIncoming();
+  if (ME && !ME.offline) { watchIncoming(); watchGameInvites(); }
   // fetch the other menu pages ahead of time, so switching is instant (not the game or Studio — those are heavy)
   if (!document.querySelector('script[type=speculationrules]') && HTMLScriptElement.supports?.('speculationrules')) {
     const sr = document.createElement('script'); sr.type = 'speculationrules';
@@ -63,6 +66,18 @@ function watchIncoming() {
       ] });
     });
     sessionStorage.setItem('playerr.seenReqs', JSON.stringify([...seen]));
+  });
+}
+// "X invited you to Y" — Join or Decline, on any page
+let invitesOn = false;
+function watchGameInvites() {
+  if (invitesOn || location.pathname.startsWith('/private')) return; invitesOn = true;
+  watchInvites(inv => {
+    if (S.get('notifySound')) ping();
+    toast(`${inv.n || 'Someone'} invited you to ${inv.title}${inv.server ? ' (' + inv.server + ')' : ''}`, { ms: 30000, actions: [
+      { label: 'Decline', onClick: () => dismissInvite(inv.id) },
+      { label: 'Join', primary: true, onClick: async () => { await dismissInvite(inv.id); location.href = inv.link; } },
+    ] });
   });
 }
 export function ping() {

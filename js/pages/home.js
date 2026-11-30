@@ -9,12 +9,11 @@ import { listFriends } from '../core/friends.js';
 import { val } from '../core/firebase.js';
 import { PREMADE, thumbFor } from '../worlds/index.js';
 import { roomCard } from '../core/cards.js';
+import { liveCount } from '../core/servers.js';
 
 const page = $('#page');
 
-async function liveCount(key) {
-  try { const p = await val(`presence/${key}`); return Object.values(p || {}).filter(v => Date.now() - (v.t || 0) < 60000).length; } catch { return 0; }
-}
+
 
 async function main() {
   await requireAccount();

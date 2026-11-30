@@ -278,7 +278,7 @@ function writeStatus() {
   const online = !!S.get('showOnline');
   set(statusRef, { online, at: serverTimestamp(), room: online && S.get('showRoom') && statusRoom ? statusRoom : null }).catch(() => {});
 }
-export function setPlaying(room) { statusRoom = room ? { id: room.id, name: String(room.name || '').slice(0, 60) } : null; writeStatus(); }
+export function setPlaying(room) { statusRoom = room ? { id: room.id, name: String(room.name || '').slice(0, 60), ...(room.server ? { server: String(room.server).slice(0, 12) } : {}) } : null; writeStatus(); }
 
 export async function signOut() {
   try { if (statusRef) await set(statusRef, { online: false, at: Date.now() }); } catch {}

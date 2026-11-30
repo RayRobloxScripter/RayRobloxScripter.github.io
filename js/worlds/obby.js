@@ -10,7 +10,7 @@ export default {
     const colors = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff924c'];
     b.box('StartPlatform', [0, 40, 0], [16, 1.5, 16], '#e8e8ec', 'smooth');
     b.part('spawn', 'SpawnLocation', [0, 40.95, 0], [6, 0.4, 6], '#4f8cff', 'smooth');
-    let x = 0, y = 40, z = 12, cp = 0;
+    let x = 0, y = 40, z = 6.5, cp = 0;          // first jump starts 2 m from the start platform
     const stage = (fn) => { fn(); };
     // stage 1: simple jumps
     for (let i = 0; i < 8; i++) { z += 6 + i * 0.3; y += 0.6; b.box('Jump', [x + Math.sin(i) * 3, y, z], [4, 1, 4], colors[i % 6], 'smooth'); }

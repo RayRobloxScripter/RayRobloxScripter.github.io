@@ -1,38 +1,46 @@
-// Real-time multiplayer over Firebase RTDB: everyone in a room writes a small state ~10× a second to
-// presence/<room>/<player>; other players are drawn with smooth interpolation.
+// Real-time multiplayer over Firebase RTDB: everyone in a server writes a small state ~10× a second to
+// presence/<server>/<player>; other players are drawn with smooth interpolation. The player who joined
+// first is the server's host (room scripts use it to run rounds).
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { r, set, update, remove, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, off, get } from '../core/firebase.js';
+import { r, set, update, remove, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, off, get, onValue } from '../core/firebase.js';
 import { Character } from './character.js';
 import { el, esc } from '../core/ui.js';
 import * as S from '../core/settings-store.js';
 
 export class Multiplayer {
-  constructor(world, roomId, me, { onJoin, onLeave, onChange } = {}) {
-    this.world = world; this.roomId = roomId; this.me = me; this.cb = { onJoin, onLeave, onChange };
+  constructor(world, roomId, me, { onJoin, onLeave, onChange, onKicked } = {}) {
+    this.world = world; this.roomId = roomId; this.me = me; this.cb = { onJoin, onLeave, onChange, onKicked }; this.joined = Date.now();
     this.remotes = new Map(); this.lastSent = 0; this.lastState = '';
   }
   async start(avatar, maxPlayers = 20) {
     this.path = `presence/${this.roomId}`;
     const now = (await get(r(this.path))).val() || {};
     const fresh = Object.entries(now).filter(([pid, v]) => pid !== this.me.pid && Date.now() - (v.t || 0) < 60000);
-    if (fresh.length >= maxPlayers) throw new Error('This room is full.');
+    if (fresh.length >= maxPlayers) throw Object.assign(new Error('This server is full.'), { full: true });
     this.ref = r(`${this.path}/${this.me.pid}`);
-    await set(this.ref, { n: this.me.profile.username, av: avatar, p: [0, 0, 0], y: 0, s: 0, g: 1, t: serverTimestamp() });
+    try { await set(this.ref, { n: this.me.profile.username, av: avatar, p: [0, 0, 0], y: 0, s: 0, g: 1, j: Date.now(), t: serverTimestamp() }); }
+    catch (e) { throw Object.assign(new Error(/permission/i.test(e.message) ? 'You can’t join this server — the game may have started, it may be private, or you were removed.' : e.message), { denied: true }); }
     onDisconnect(this.ref).remove();
+    update(r(''), { [`servers/${this.roomId}/members/${this.me.pid}`]: true }).catch(() => {});
+    // removed by the owner: leave right away
+    this.kickUnsub = onValue(r(`servers/${this.roomId}/kicked/${this.me.pid}`), s => { if (s.val()) this.cb.onKicked?.(); }, () => {});
     const room = r(this.path);
     this.unsubs = [
       onChildAdded(room, s => this.upsert(s.key, s.val(), true)),
       onChildChanged(room, s => this.upsert(s.key, s.val())),
       onChildRemoved(room, s => this.drop(s.key)),
     ];
-    this.heartbeat = setInterval(() => update(this.ref, { t: serverTimestamp() }).catch(() => {}), 15000);
+    this.heartbeat = setInterval(() => {
+      update(this.ref, { t: serverTimestamp() }).catch(() => {});
+      if (this.isHost()) update(r(''), { [`servers/${this.roomId}/t`]: Date.now() }).catch(() => {});
+    }, 15000);
   }
   upsert(pid, v, added) {
     if (pid === this.me.pid || !v) return;
     let rp = this.remotes.get(pid);
     if (!rp) {
-      rp = { pid, name: v.n, ch: new Character(v.av || {}), pos: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), target: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), yaw: v.y || 0, tyaw: v.y || 0, s: 0 };
+      rp = { pid, j: v.j || 0, name: v.n, ch: new Character(v.av || {}), pos: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), target: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), yaw: v.y || 0, tyaw: v.y || 0, s: 0 };
       const label = el('div', { class: 'nameplate' }, el('div', { class: 'np-bubble hide' }), el('div', { class: 'np-name', text: v.n || 'Player' }));
       rp.label = new CSS2DObject(label); rp.label.position.set(0, 2.25, 0); rp.labelEl = label;
       rp.ch.root.add(rp.label);
@@ -81,9 +89,16 @@ export class Multiplayer {
     }
   }
   players() { return [...this.remotes.values()].map(rp => ({ pid: rp.pid, name: rp.name })); }
+  // everyone in the server (me included), in join order, with positions — for room scripts
+  roster(myPos) {
+    const list = [{ id: this.me.pid, name: this.me.profile.username, j: this.joined, pos: myPos || [0, 0, 0], me: true },
+      ...[...this.remotes.values()].map(rp => ({ id: rp.pid, name: rp.name, j: rp.j || 0, pos: rp.target.toArray() }))];
+    return list.sort((a, b) => (a.j - b.j) || (a.id < b.id ? -1 : 1));
+  }
+  isHost() { const r0 = this.roster()[0]; return !r0 || r0.id === this.me.pid; }
   async stop() {
     clearInterval(this.heartbeat);
-    this.unsubs?.forEach(u => u());
+    this.unsubs?.forEach(u => u()); this.kickUnsub?.();
     if (this.ref) await remove(this.ref).catch(() => {});
     for (const pid of [...this.remotes.keys()]) this.drop(pid);
   }

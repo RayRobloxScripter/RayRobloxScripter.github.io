@@ -40,7 +40,7 @@ async function main() {
       else if (rel === 'received') { b('Accept friend request', 'primary', () => accept(pid)); b('Decline', 'ghost', () => decline(pid)); }
       else if (p.prefs?.friendReqs === 'nobody') acts.append(el('span', { class: 'dim small', text: 'Not accepting friend requests' }));
       else b('Add friend', 'primary', () => sendRequest(pid).then(() => toast('Friend request sent')));
-      if (st?.online && st.room?.id) acts.append(el('a', { class: 'btn ghost', href: st.room.id.startsWith('w_') ? '/play.html?world=' + st.room.id.slice(2) : '/play.html?room=' + st.room.id }, 'Join game'));
+      if (st?.online && st.room?.id) acts.append(el('a', { class: 'btn ghost', href: (st.room.id.startsWith('w_') ? '/play.html?world=' + st.room.id.slice(2) : '/play.html?room=' + st.room.id) + (st.room.server ? '&server=' + st.room.server : '') }, 'Join game'));
     };
     paint();
   }

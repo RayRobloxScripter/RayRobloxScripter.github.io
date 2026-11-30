@@ -9,20 +9,46 @@ export function explorer(host, ed) {
     const parts = [...ed.world.parts.values()].filter(e => !e.data.locked).map(e => e.data);
     const q = (host.querySelector('#exFilter')?.value || '').toLowerCase();
     const list = host.querySelector('#exList') || (() => {
-      host.innerHTML = `<div class="panel-head">Explorer <span class="dim" id="exCount"></span></div><div style="padding:.4rem"><input class="input" id="exFilter" placeholder="Filter parts" style="padding:.35rem .6rem;font-size:.83rem"></div><div class="panel-body" id="exList"></div>`;
+      host.innerHTML = `<div class="panel-head">Explorer <span class="row" style="gap:.3rem"><span class="dim" id="exCount"></span><button class="btn sm ghost" id="exNewFolder" title="New folder (puts the selected part in it)">📁＋</button></span></div>
+        <div style="padding:.4rem"><input class="input" id="exFilter" placeholder="Filter parts" style="padding:.35rem .6rem;font-size:.83rem"></div><div class="panel-body" id="exList"></div>`;
       host.querySelector('#exFilter').oninput = render;
+      host.querySelector('#exNewFolder').onclick = () => {
+        const name = prompt('Folder name', 'Folder'); if (name === null) return;
+        const f = ed.addFolder(name.trim() || 'Folder', ed.selected ? [ed.selected] : []);
+        ed.selectFolder(f.id);
+      };
       return host.querySelector('#exList');
     })();
     host.querySelector('#exCount').textContent = parts.length;
-    const shown = parts.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 600);
     list.innerHTML = '';
-    shown.forEach(p => {
-      const it = el('div', { class: 'ex-item' + (p.id === ed.selected ? ' sel' : ''), title: p.name }, el('span', { class: 'sw', style: { background: p.color } }), el('span', { text: p.name }));
+    const row = (p, indent) => {
+      const it = el('div', { class: 'ex-item' + (p.id === ed.selected ? ' sel' : ''), title: p.name, style: indent ? { paddingLeft: '1.6rem' } : {} }, el('span', { class: 'sw', style: { background: p.color } }), el('span', { text: p.name }));
       it.onclick = () => ed.select(p.id);
       it.ondblclick = () => { ed.select(p.id); ed.focusSelected(); };
-      list.append(it);
-    });
-    if (parts.length > shown.length && !q) list.append(el('div', { class: 'dim small', style: { padding: '.4rem' }, text: `…and ${parts.length - shown.length} more (use the filter)` }));
+      return it;
+    };
+    // folders first
+    const known = new Set(ed.folders.map(f => f.id));
+    for (const f of ed.folders) {
+      const inside = parts.filter(p => p.folder === f.id), shown = inside.filter(p => !q || p.name.toLowerCase().includes(q));
+      if (q && !shown.length && !f.name.toLowerCase().includes(q)) continue;
+      const head = el('div', { class: 'ex-item ex-folder' + (ed.folder === f.id ? ' sel' : '') + (ed.activeFolder === f.id ? ' active' : ''), title: 'Click to select the whole folder · new parts go into the selected folder' });
+      const caret = el('span', { class: 'ex-caret', text: f.open || q ? '▾' : '▸' });
+      caret.onclick = e => { e.stopPropagation(); ed.toggleFolder(f.id); };
+      const acts = el('span', { class: 'ex-acts' });
+      const btn = (t, title, fn) => { const b = el('button', { class: 'ex-act', title, text: t }); b.onclick = e => { e.stopPropagation(); fn(); }; acts.append(b); };
+      btn('✎', 'Rename', () => { const n = prompt('Rename folder', f.name); if (n !== null) ed.renameFolder(f.id, n.trim()); });
+      btn('⊟', 'Ungroup (keep the parts)', () => ed.removeFolder(f.id, false));
+      btn('🗑', 'Delete the folder and everything in it', () => { if (confirm(`Delete “${f.name}” and the ${inside.length} parts in it?`)) ed.removeFolder(f.id, true); });
+      head.append(caret, el('span', { text: '📁' }), el('span', { class: 'grow', text: f.name }), el('span', { class: 'dim small', text: String(inside.length) }), acts);
+      head.onclick = () => ed.selectFolder(f.id);
+      head.ondblclick = () => { ed.selectFolder(f.id); ed.focusSelected(); };
+      list.append(head);
+      if (f.open || q) shown.slice(0, 400).forEach(p => list.append(row(p, true)));
+    }
+    const loose = parts.filter(p => !p.folder || !known.has(p.folder)).filter(p => !q || p.name.toLowerCase().includes(q));
+    loose.slice(0, 600).forEach(p => list.append(row(p, false)));
+    if (loose.length > 600) list.append(el('div', { class: 'dim small', style: { padding: '.4rem' }, text: `…and ${loose.length - 600} more (use the filter)` }));
     host.querySelector('.ex-item.sel')?.scrollIntoView({ block: 'nearest' });
   };
   ed.addEventListener('select', render); ed.addEventListener('change', render);
@@ -33,11 +59,24 @@ const num = v => Math.round(Number(v) * 1000) / 1000;
 export function properties(host, ed) {
   const render = () => {
     const p = ed.part();
-    if (!p) { host.innerHTML = `<div class="panel-head">Properties</div><div class="panel-body dim small" style="padding:1rem">Select a part to edit it. Click a part in the world or in the Explorer.</div>`; return; }
+    if (!p && ed.folder) {
+      const f = ed.folderOf(ed.folder), n = ed.partsIn(ed.folder).length;
+      host.innerHTML = `<div class="panel-head">Folder</div><div class="panel-body props">
+        <div class="prop"><label>Name</label><input class="input" id="fName" value="${esc(f?.name || '')}" maxlength="40"></div>
+        <p class="dim small" style="padding:.2rem .7rem">${n} part${n === 1 ? '' : 's'} inside. Use Move or Rotate to move them all together. New parts you add go into this folder.</p>
+        <div class="row" style="padding:.4rem .7rem;flex-wrap:wrap;gap:.4rem"><button class="btn sm ghost" id="fDup">Duplicate</button><button class="btn sm ghost" id="fUngroup">Ungroup</button><button class="btn sm danger" id="fDel">Delete folder</button></div></div>`;
+      host.querySelector('#fName').onchange = e => ed.renameFolder(ed.folder, e.target.value.trim());
+      host.querySelector('#fDup').onclick = () => ed.duplicateFolder(ed.folder);
+      host.querySelector('#fUngroup').onclick = () => ed.removeFolder(ed.folder, false);
+      host.querySelector('#fDel').onclick = () => { if (confirm(`Delete this folder and the ${n} parts in it?`)) ed.removeFolder(ed.folder, true); };
+      return;
+    }
+    if (!p) { host.innerHTML = `<div class="panel-head">Properties</div><div class="panel-body dim small" style="padding:1rem">Select a part to edit it. Click a part in the world or in the Explorer (click it again, or Alt-click, to select its whole folder).</div>`; return; }
     const vec = (key, label, step = 0.5) => `<div class="prop"><label>${label}</label><div class="vec">${p[key].map((v, i) => `<input class="input" type="number" step="${step}" data-vec="${key}" data-i="${i}" value="${num(v)}">`).join('')}</div></div>`;
     const opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l.label || l)}</option>`).join('');
     host.innerHTML = `<div class="panel-head">Properties <span class="dim">${esc(p.shape)}</span></div><div class="panel-body props">
       <div class="prop"><label>Name</label><input class="input" data-k="name" value="${esc(p.name)}" maxlength="40"></div>
+      <div class="prop"><label>Folder</label><select class="input" id="pFolder"><option value="">(none)</option>${ed.folders.map(f => `<option value="${esc(f.id)}" ${f.id === p.folder ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
       <div class="prop-sec">Transform</div>${vec('pos', 'Position')}${vec('rot', 'Rotation', 15)}${vec('size', 'Size')}
       <div class="prop-sec">Appearance</div>
       <div class="prop"><label>Shape</label><select class="input" data-k="shape">${opt(Object.fromEntries(SHAPES.map(s => [s, s[0].toUpperCase() + s.slice(1)])), p.shape)}</select></div>
@@ -60,6 +99,7 @@ export function properties(host, ed) {
       const k = i.dataset.k, v = i.type === 'checkbox' ? i.checked : i.type === 'range' ? Number(i.value) : i.value;
       ed.update(p.id, { [k]: k === 'name' ? (v.trim() || 'Part').slice(0, 40) : v });
     });
+    host.querySelector('#pFolder').onchange = e => ed.moveToFolder(p.id, e.target.value || null);
     host.querySelectorAll('[data-vec]').forEach(i => i.onchange = () => {
       const k = i.dataset.vec, arr = [...ed.part()[k]]; arr[+i.dataset.i] = Number(i.value) || 0;
       if (k === 'size') arr[+i.dataset.i] = Math.max(0.05, arr[+i.dataset.i]);

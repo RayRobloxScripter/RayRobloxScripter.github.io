@@ -5,8 +5,11 @@ import alpine from './alpine.js';
 import obby from './obby.js';
 import museum from './museum.js';
 import desert from './desert.js';
+import hideseek from './hide-seek.js';
+import horror from './horror.js';
+export { GAME_TEMPLATES } from './game-templates.js';
 
-export const PREMADE = [island, neon, alpine, obby, museum, desert];
+export const PREMADE = [island, neon, hideseek, horror, alpine, obby, museum, desert];
 export const premade = id => PREMADE.find(w => w.id === id) || null;
 const thumbs = new Set(PREMADE.map(w => w.id));
 export const thumbFor = id => (thumbs.has(id) ? `/img/worlds/${id}.jpg` : null);

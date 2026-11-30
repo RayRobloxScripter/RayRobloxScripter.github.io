@@ -7,10 +7,11 @@ import { applyDeviceClass, isMobile } from '../core/device.js';
 import { renderNav } from '../core/nav.js';
 import { getRoom, getRoomData, saveRoom, byOwner, deleteRoom } from '../core/rooms.js';
 import { canvasThumb } from '../core/images.js';
-import { PREMADE, TEMPLATES, premade, thumbFor } from '../worlds/index.js';
+import { PREMADE, TEMPLATES, GAME_TEMPLATES, premade, thumbFor } from '../worlds/index.js';
 import { Editor } from '../studio/editor.js';
 import { explorer, properties, worldPanel } from '../studio/panels.js';
 import { codePanel } from '../studio/code.js';
+import { PRESETS } from '../studio/presets.js';
 
 const qs = new URLSearchParams(location.search);
 const app = $('#app');
@@ -27,6 +28,7 @@ async function dashboard() {
   document.documentElement.classList.remove('studio');
   app.innerHTML = `<header id="nav"></header><main class="page">
     <h1>Create</h1><p class="dim">Build your own world in Playerr Studio, script it, and publish it for everyone to play.</p>
+    <section class="section"><div class="section-head"><h2>Start from a game template</h2><span class="dim small">Complete games with full scripts you can change</span></div><div class="tpl-grid" id="games"></div></section>
     <section class="section"><div class="section-head"><h2>Start a new room</h2></div><div class="tpl-grid" id="tpls"></div></section>
     <section class="section"><div class="section-head"><h2>Start from a Playerr world</h2><span class="dim small">Make your own version of a premade world</span></div><div class="tpl-grid" id="pre"></div></section>
     <section class="section"><div class="section-head"><h2>My rooms</h2></div><div class="grid" id="mine">${spinner()}</div></section></main>`;
@@ -36,6 +38,7 @@ async function dashboard() {
     c.innerHTML = `<div class="rthumb" style="background:${img ? `url('${img}') center/cover, ` : ''}${t.gradient}"></div><div class="t">${esc(t.name)}</div><div class="d">${esc(t.desc)}</div>`;
     return c;
   };
+  GAME_TEMPLATES.forEach(t => $('#games').append(card(t, '/studio.html?new=' + t.id)));
   TEMPLATES.forEach(t => $('#tpls').append(card(t, '/studio.html?new=' + t.id)));
   PREMADE.forEach(w => $('#pre').append(card(w, '/studio.html?copy=' + w.id, thumbFor(w.id))));
   if (OFFLINE) { $('#mine').innerHTML = '<div class="empty">Sign in to save rooms.</div>'; return; }
@@ -70,11 +73,11 @@ async function openEditor() {
       def = data || { base: 'baseplate', parts: [] }; script = data?.script || '';
     } else if (qs.get('copy')) {
       const w = premade(qs.get('copy')); if (!w) throw new Error('Unknown world.');
-      const b = w.build(); def = b; script = b.script || ''; meta.name = 'My ' + w.name;
+      const b = w.build(); def = b; script = b.script || ''; meta.name = 'My ' + w.name; meta.maxPlayers = Math.min(30, w.players || 20);
     } else {
-      const t = TEMPLATES.find(x => x.id === qs.get('new')) || TEMPLATES[0];
-      def = t.def(); meta.name = 'My ' + t.name;
-      script = `// Welcome to your room's script! It runs when someone joins.\n// Open "Script Help" to ask Dash Lite to write code for you.\n\ngame.notify('Welcome to ${meta.name.replace(/'/g, '')}!');\n`;
+      const t = [...GAME_TEMPLATES, ...TEMPLATES].find(x => x.id === qs.get('new')) || TEMPLATES[0];
+      def = t.def(); meta.name = 'My ' + t.name; if (t.maxPlayers) meta.maxPlayers = t.maxPlayers;
+      script = def.script || `// Welcome to your room's script! It runs when someone joins.\n// Open "Script Help" to ask Dash Lite to write code for you.\n\ngame.notify('Welcome to ${meta.name.replace(/'/g, '')}!');\n`;
     }
   } catch (e) {
     app.innerHTML = `<div class="gate"><div class="gate-card"><div class="gate-icon">😕</div><h1>Can’t open this room</h1><p class="dim">${esc(e.message)}</p><a class="btn primary" href="/studio.html">Back to Create</a></div></div>`;
@@ -93,6 +96,7 @@ async function openEditor() {
       <button class="tool" data-mode="scale"><span>⤢</span>Scale</button>
       <div class="sep"></div>
       ${[['box', '▭', 'Part'], ['sphere', '●', 'Sphere'], ['cylinder', '⬭', 'Cylinder'], ['wedge', '◺', 'Wedge'], ['cone', '▲', 'Cone'], ['torus', '◎', 'Ring'], ['spawn', '⊕', 'Spawn'], ['light', '💡', 'Light'], ['car', '🚗', 'Car']].map(([s, i, l]) => `<button class="tool" data-ins="${s}"><span>${i}</span>${l}</button>`).join('')}
+      <button class="tool" id="tMore" title="Trees, houses, fences, coins and more"><span>＋</span>More</button>
       <div class="sep"></div>
       <button class="tool" id="tDup"><span>⧉</span>Duplicate</button><button class="tool" id="tDel"><span>🗑</span>Delete</button>
       <button class="tool" id="tUndo"><span>↶</span>Undo</button><button class="tool" id="tRedo"><span>↷</span>Redo</button>
@@ -110,6 +114,7 @@ async function openEditor() {
   const progress = (k, t) => { const s = loadingGate.querySelector('#lstep'); if (s) s.textContent = t || ''; };
   await ed.init(progress);
   loadingGate.remove();
+  if (OFFLINE) window.__ed = ed;     // local testing only
   const mountPanels = () => {
     explorer($('#pLeft'), ed); properties($('#rProps'), ed);
     worldPanel($('#rWorld'), ed, async d => {
@@ -141,7 +146,18 @@ async function openEditor() {
     else ed.insert(b.dataset.ins);
     setMode('translate');
   });
-  $('#tDup').onclick = () => ed.duplicate(); $('#tDel').onclick = () => ed.remove();
+  // more objects: a palette of ready-made things
+  $('#tMore').onclick = e => {
+    e.stopPropagation();
+    const old = document.querySelector('.palette'); if (old) { old.remove(); return; }
+    const pal = el('div', { class: 'palette', role: 'menu' });
+    PRESETS.forEach(p => { const b = el('button', { html: `<span>${p.icon}</span>${esc(p.label)}` }); b.onclick = () => { ed.insertPreset(p.id); setMode('translate'); pal.remove(); }; pal.append(b); });
+    document.body.append(pal);
+    const off = ev => { if (!pal.contains(ev.target)) { pal.remove(); removeEventListener('pointerdown', off); } };
+    setTimeout(() => addEventListener('pointerdown', off), 0);
+  };
+  const del = () => { if (ed.folder) { const n = ed.partsIn(ed.folder).length; if (!confirm(`Delete this folder and the ${n} part${n === 1 ? '' : 's'} in it?`)) return; } ed.remove(); };
+  $('#tDup').onclick = () => ed.duplicate(); $('#tDel').onclick = del;
   $('#tUndo').onclick = () => ed.undo(); $('#tRedo').onclick = () => ed.redo();
   $('#tLeft').onclick = () => $('#pLeft').classList.toggle('open');
   $('#tRight').onclick = () => $('#pRight').classList.toggle('open');
@@ -152,7 +168,8 @@ async function openEditor() {
     else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); ed.redo(); }
     else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); ed.duplicate(); }
     else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-    else if (e.key === 'Delete' || e.key === 'Backspace') ed.remove();
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); }
+    else if (e.key === 'Escape') ed.select(null);
     else if (e.key === 'f' || e.key === 'F') ed.focusSelected();
     else if (!mod && ['1', '2', '3', '4'].includes(e.key)) setMode(['select', 'translate', 'rotate', 'scale'][e.key - 1]);
   });
