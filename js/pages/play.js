@@ -20,8 +20,10 @@ import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Npcs } from '../engine/npcs.js';
+import { gameData } from '../core/gamedata.js';
 import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
 import { listFriends } from '../core/friends.js';
+import { reportDialog } from '../core/moderation.js';
 
 const qs = new URLSearchParams(location.search);
 const loadBar = $('#loadBar'), loadStep = $('#loadStep');
@@ -35,6 +37,7 @@ async function loadDef() {
   }
   if (qs.get('room')) {
     const id = qs.get('room'), room = await getRoom(id);
+    if (room?.modHidden) throw new Error('This room was taken down by Playerr’s moderators.');
     if (!room || (room.hidden && room.owner !== ME.pid)) throw new Error('This room isn’t available. It may have been deleted, or its owner deactivated their account.');
     const data = await getRoomData(id);
     if (!data) throw new Error('This room has nothing in it yet.');
@@ -60,7 +63,7 @@ async function main() {
   const charLoad = preload(avatar.m).catch(e => console.warn('[Playerr] character load', e));
   const canvas = $('#view');
   const world = new World(canvas, src.def, { mode: 'play' });
-  try { await world.init(progress); } catch (e) { console.error(e); return fail('This device couldn’t start the 3D world: ' + e.message); }
+  try { await world.init(progress); } catch (e) { return fail(Object.assign(new Error('This device couldn’t start the 3D world: ' + e.message), { status: e.status })); }
   progress(0.92, 'Waking up your character…');
   await charLoad;
   const audio = new Audio();
@@ -123,7 +126,7 @@ async function main() {
     meta = (await getServer(sk).catch(() => null)) || {};
     watchServer(sk, m => { meta = m; });
     if (S.get('chat')) chat = new Chat(sk, ME, m => {
-      hud.chatLine(m.n, m.text, m.by === ME.pid);
+      hud.chatLine(m.n, m.text, m.by === ME.pid, { ...m, sk });
       if (m.by !== ME.pid) { mp.bubble(m.by, m.text); scripts.chatted(m.n, m.text); }
       else if (S.get('bubbles')) hud.myBubble(m.text);
     });
@@ -139,6 +142,8 @@ async function main() {
   }
   // NPCs that scripts control (moved by the host, shown to everyone)
   scripts.h.npcs = npcs;
+  // saved data for this game (on this device when testing / offline)
+  scripts.h.data = gameData(src.room ? src.room.id : src.key, ME, { local: OFFLINE || !!src.test });
   scripts.h.setNames = on => { if (mp) mp.hideNames = !on; };
   // what scripts see of the server (one-player stand-in when testing / offline)
   const meInfo = { id: ME.pid || 'me', name: ME.profile.username };
@@ -227,20 +232,29 @@ async function main() {
   loop();
 }
 
-function fail(text) {
+// "Something's not right here" (js/game-error.js): the error and what it means
+function fail(err) {
+  const e = typeof err === 'string' ? { message: err } : err || {};
+  const message = e.message || String(err);
+  console.error('[Playerr] game failed to start:', err);
+  if (window.PLAYERR_FAIL) return window.PLAYERR_FAIL({ code: e.status || e.code && /^\d{3}$/.test(e.code) && Number(e.code) || undefined, message,
+    description: e.status || /\b(4\d\d|5\d\d)\b|network|fetch/i.test(message) ? undefined : message, back: e.back });
   const l = $('#loading');
-  l.innerHTML = `<div class="load-card"><div class="gate-icon">😕</div><h1>Couldn’t join</h1><p>${esc(text)}</p><a class="btn primary" href="/index.html">Back to Home</a></div>`;
+  l.innerHTML = `<div class="load-card"><div class="gate-icon">😕</div><h1>Something’s not right here</h1><p>${esc(message)}</p><a class="btn primary" href="/index.html">Back to Home</a></div>`;
 }
 
 /* ---------------- HUD ---------------- */
 function makeHud() {
   const log = $('#chatLog'), notices = $('#notices'), stats = new Map();
   let ctx = null;
-  const line = (html, cls = '') => { const d = el('div', { class: 'cm ' + cls, html }); log.append(d); while (log.children.length > 60) log.firstChild.remove(); log.scrollTop = log.scrollHeight; setTimeout(() => d.style.opacity = '0.55', 20000); };
+  const line = (html, cls = '') => { const d = el('div', { class: 'cm ' + cls, html }); log.append(d); while (log.children.length > 60) log.firstChild.remove(); log.scrollTop = log.scrollHeight; setTimeout(() => d.style.opacity = '0.55', 20000); return d; };
   const hud = {
     sys: t => line(esc(t), 'sys'),
     chat: t => line(esc(t), 'sys'),
-    chatLine: (n, t, me) => line(`<b>${esc(n)}:</b> ${esc(t)}`, me ? 'me' : ''),
+    chatLine: (n, t, me, m) => {
+      const d = line(`<b>${esc(n)}:</b> ${esc(t)}`, me ? 'me' : '');
+      if (!me && m?.by) { d.classList.add('reportable'); d.title = 'Click to report this message'; d.onclick = () => reportDialog({ type: 'chat', target: m.by, targetName: n, context: t, room: m.sk, chatPath: `chat/${m.sk}/${m.id}` }); }
+    },
     myBubble: t => {},
     notify(text, s = 3) { const n = el('div', { class: 'notice', text }); notices.append(n); setTimeout(() => n.remove(), s * 1000); },
     big(text, s = 3) { const b = el('div', { class: 'bigtext', text }); $('#hud').append(b); setTimeout(() => b.remove(), s * 1000); },
@@ -379,6 +393,7 @@ async function playersTab(body, c) {
     row.append(act); body.append(row);
     if (p.me || OFFLINE) continue;
     act.append(el('a', { class: 'btn sm ghost', href: '/profile.html?u=' + encodeURIComponent(p.pid), target: '_blank' }, 'Profile'));
+    const rep = el('button', { class: 'btn sm ghost', title: 'Report this player' }, '🚩'); rep.onclick = () => reportDialog({ type: 'player', target: p.pid, targetName: p.name, room: c.sk?.() }); act.append(rep);
     const btn = el('button', { class: 'btn sm primary' }, '…'); act.append(btn);
     const paint = rel => {
       btn.disabled = rel === 'sent' || rel === 'friends';
@@ -445,4 +460,4 @@ function helpTab(body) {
     : `<p><b>W A S D</b> or arrow keys — move · <b>Shift</b> — run · <b>Space</b> — jump / swim up</p><p><b>Drag</b> with the mouse — look around · <b>Scroll</b> — zoom (all the way in for first person)</p><p><b>/</b> or <b>Enter</b> — chat · <b>G</b> — emote wheel (then 1–5) · <b>E</b> — get in / out of a car (W/S drive, A/D steer, Space handbrake, hold F at a pump to refuel, R for a tow) · <b>Esc</b> — this menu${S.get('shiftLock') ? ' · <b>Ctrl</b> — shift lock' : ''}</p>`;
 }
 
-main().catch(e => { console.error(e); fail(e.message); });
+main().catch(e => fail(e));

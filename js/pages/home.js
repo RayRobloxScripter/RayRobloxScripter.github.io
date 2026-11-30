@@ -12,6 +12,7 @@ import { PREMADE, thumbFor } from '../worlds/index.js';
 import { roomCard } from '../core/cards.js';
 import { liveCount } from '../core/servers.js';
 import * as S from '../core/settings-store.js';
+import { isAdmin } from '../core/moderation.js';
 
 const page = $('#page'), qs = new URLSearchParams(location.search);
 const ROW = 30, ALL = 100;
@@ -34,6 +35,7 @@ async function main() {
       <a href="/private.html" title="Private Rooms"><span>🔒</span><em>Private</em></a>
       <a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}" title="Profile"><span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><em>Profile</em></a>
       <div class="grow"></div>
+      ${isAdmin() ? '<a href="/mod.html" title="Moderation"><span>🛡️</span><em>Mod</em></a>' : ''}
       <a href="/settings.html" title="Settings"><span>⚙️</span><em>Settings</em></a>
     </aside>
     <div class="hmain">
@@ -61,7 +63,7 @@ async function main() {
   // your character, spinning slowly (not on small phones, to save battery)
   if (!(isMobile() && innerWidth < 520)) import('../core/avatar-preview.js').then(m => m.avatarPreview($('#hAvatar'), { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') })).catch(() => {});
   // Playerr worlds
-  for (const w of PREMADE) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
+  for (const w of PREMADE.slice(0, 6)) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
   continuePlaying();
   if (OFFLINE) { $('#pop').innerHTML = $('#new').innerHTML = '<div class="empty">Offline preview — sign in to see rooms.</div>'; $('#fr').innerHTML = ''; return; }
   watchRequests(reqs => { for (const id of ['#railReq', '#bellReq']) { const b = $(id); if (b) { b.textContent = reqs.length; b.classList.toggle('hide', !reqs.length); } } });

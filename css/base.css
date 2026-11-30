@@ -103,3 +103,6 @@ body.gated > *:not(.gate):not(.toasts):not(.modal-back):not(svg) { filter: blur(
 @keyframes pagein { from { opacity: 0; transform: translateY(8px); } }
 html.reduce-motion .page, html.reduce-motion .spanel { animation: none; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } .page, .spanel { animation: none; } }
+
+.ban-box { margin: .4rem 0 1.2rem; border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; text-align: left; }
+.ban-box div { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem .9rem; } .ban-box div + div { border-top: 1px solid var(--line); }

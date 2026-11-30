@@ -82,6 +82,10 @@ export class ScriptHost {
         break;
       case 'shared': this.h.net?.setState(m.k, m.v); break;
       case 'npc': this.h.npcs?.handle(m); break;
+      case 'data':
+        Promise.resolve().then(() => this.h.data ? this.h.data(m) : null)
+          .then(value => this.post({ t: 'dataRes', req: m.req, ok: true, value: value ?? null }), e => this.post({ t: 'dataRes', req: m.req, ok: false, error: e.message }));
+        break;
       case 'broadcast': this.h.net?.emit(m.name, m.data); break;
       case 'server': this.h.net?.serverOp(m.op, m.v); break;
       case 'log': this.h.log?.('log', m.text); break;
@@ -138,6 +142,11 @@ Multiplayer (everyone in this server runs the same script; let the host run the 
   game.isHost · game.onBecomeHost(fn) · game.onPlayerJoin(p => …) · game.onPlayerLeave(p => …)
   game.shared.set('phase', 'seek') · game.shared.get('phase') · game.shared.onChange('phase', v => …)   // same for everyone
   game.broadcast('found', { id }) · game.on('found', (data, from) => …)                                  // events to everyone
+Saved data (kept for each player in this game, even after they leave — use await):
+  const coins = await game.data.load('coins', 0) · await game.data.save('coins', coins + 1) · await game.data.increment('wins') · game.data.remove('key')
+  values can be numbers, text, lists or objects (up to about 4 KB each)
+  const lb = game.data.leaderboard('Wins'); await lb.add(1) · await lb.best(score) · await lb.lowest(seconds) · await lb.set(n) · await lb.mine()
+  await lb.top(10) → [{ name, value }] (biggest first) · await lb.top(10, true) (smallest first, e.g. fastest times)
 NPCs (the host moves them; everyone sees them):
   const m = game.npc('Monster', { model: 'clown', color: '#7a0000', scale: 1.15, position: [0, 0, 0], speed: 6 })   // models: soldier michelle avatar vegas clown goblin xbot
   m.moveTo(x, y, z) · await m.walkTo(x, y, z) (→ true when it arrives, false if stuck) · m.stop() · m.setSpeed(10) · m.teleport(x, y, z)

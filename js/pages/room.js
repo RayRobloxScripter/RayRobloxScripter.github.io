@@ -7,6 +7,7 @@ import { getRoom, getRoomData, photos, addPhoto, deletePhoto, toggleLike, liked 
 import { compressImage } from '../core/images.js';
 import { val } from '../core/firebase.js';
 import { liveCount } from '../core/servers.js';
+import { reportDialog } from '../core/moderation.js';
 
 const page = $('#page'), id = new URLSearchParams(location.search).get('id');
 
@@ -15,7 +16,7 @@ async function main() {
   applyDeviceClass(); renderNav('home');
   page.innerHTML = spinner();
   const rm = id && await getRoom(id).catch(() => null);
-  if (!rm || ((rm.hidden || rm.public === false) && rm.owner !== ME.pid)) { page.innerHTML = '<div class="empty">This room isn’t available. It may be private, deleted, or its owner deactivated their account.</div>'; return; }
+  if (!rm || ((rm.hidden || rm.modHidden || rm.public === false) && rm.owner !== ME.pid)) { page.innerHTML = '<div class="empty">This room isn’t available. It may be private, deleted, or its owner deactivated their account.</div>'; return; }
   document.title = rm.name + ' · Playerr';
   const mine = rm.owner === ME.pid;
   const live = await liveCount(id);
@@ -26,7 +27,7 @@ async function main() {
         <a class="row" href="/profile.html?u=${encodeURIComponent(rm.owner)}"><span class="pfp" style="background:${avatarColor(rm.owner)}">${esc(initials(rm.ownerName))}</span><span>by <b>${esc(rm.ownerName)}</b></span></a>
         <div class="stats"><div><b>${fmtCount(rm.visits)}</b><span>Visits</span></div><div><b id="likes">${fmtCount(rm.likes)}</b><span>Likes</span></div><div><b>${live}</b><span>Playing now</span></div><div><b>${rm.maxPlayers || 20}</b><span>Max players</span></div></div>
         <a class="btn primary play-btn" href="/play.html?room=${id}">▶ Play</a>
-        <div class="row" style="margin-top:.8rem"><button class="btn ghost" id="like">👍 Like</button>${mine ? `<a class="btn ghost" href="/studio.html?room=${id}">Edit in Studio</a>` : ''}<button class="btn ghost" id="share">Share</button><button class="btn ghost" id="copyScript">📋 Copy script</button><a class="btn ghost" href="/private.html?rk=${encodeURIComponent(id)}">🔒 Private room</a></div>
+        <div class="row" style="margin-top:.8rem"><button class="btn ghost" id="like">👍 Like</button>${mine ? `<a class="btn ghost" href="/studio.html?room=${id}">Edit in Studio</a>` : ''}<button class="btn ghost" id="share">Share</button><button class="btn ghost" id="copyScript">📋 Copy script</button>${mine ? '' : '<button class="btn ghost" id="reportRoom" title="Report this room">🚩 Report</button>'}<a class="btn ghost" href="/private.html?rk=${encodeURIComponent(id)}">🔒 Private room</a></div>
         ${rm.hidden ? '<p class="dim small">Only you can see this room while your account is deactivated.</p>' : rm.public === false ? '<p class="dim small">🔒 Private — only you can see this room.</p>' : ''}
       </div></div>
     <section class="section"><h2>About</h2><p class="dim" style="white-space:pre-wrap">${esc(rm.desc || 'No description yet.')}</p><p class="dim small">Updated ${timeAgo(rm.updatedAt)} · Created ${new Date(rm.createdAt).toLocaleDateString()}</p></section>
@@ -36,6 +37,7 @@ async function main() {
   liked(id).then(paintLike);
   likeBtn.onclick = async () => { const on = await toggleLike(id).catch(e => toast(e.message)); paintLike(on); const n = await val(`rooms/${id}/likes`); $('#likes').textContent = fmtCount(n); };
   $('#share').onclick = async () => { const url = location.origin + '/room.html?id=' + id; try { await navigator.share({ title: rm.name, url }); } catch { await navigator.clipboard.writeText(url); toast('Link copied'); } };
+  $('#reportRoom')?.addEventListener('click', () => reportDialog({ type: 'room', target: id, targetName: rm.name, context: rm.desc, room: id }));
   $('#copyScript').onclick = async () => {
     const data = await getRoomData(id).catch(() => null), code = data?.script || '';
     if (!code.trim()) return toast('This room doesn’t have a script.');

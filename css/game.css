@@ -85,3 +85,15 @@ html.is-mobile .emote-btn kbd { display: none; }
 html.is-mobile .car-panel { right: 50%; transform: translateX(50%); bottom: auto; top: 64px; width: 170px; }
 html.is-mobile .car-btns { bottom: 160px; }
 html:not(.is-mobile) #fuelBtn { display: none; }
+
+/* "Something's not right here" */
+.err-card { max-width: 460px; text-align: center; }
+.err-card .err-badge { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; font-size: 2rem; font-weight: 900; color: #ffb547; background: rgba(255,181,71,.13); border: 1px solid rgba(255,181,71,.35); }
+.err-card h1 { font-size: 1.8rem; margin: 0 0 .5rem; }
+.err-card .err-code { display: inline-block; font-weight: 800; font-size: .85rem; letter-spacing: .04em; color: #ff8a8a; background: rgba(255,93,108,.12); border: 1px solid rgba(255,93,108,.3); border-radius: 999px; padding: .2rem .8rem; margin-bottom: .9rem; }
+.err-card p { color: #c9d0dc; margin: 0 0 1rem; }
+.err-more { text-align: left; margin: 0 auto 1.1rem; max-width: 420px; font-size: .8rem; color: var(--dim); }
+.err-more summary { cursor: pointer; text-align: center; }
+.err-more code { display: block; margin-top: .5rem; padding: .6rem .8rem; border-radius: 10px; background: rgba(255,255,255,.05); word-break: break-word; white-space: pre-wrap; }
+.err-btns { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+.chat-log .cm.reportable { cursor: pointer; pointer-events: auto; } .chat-log .cm.reportable:hover { background: rgba(255,93,108,.12); border-radius: 6px; }

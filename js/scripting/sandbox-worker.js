@@ -35,6 +35,17 @@ class Npc {
   teleport(x, y, z) { const v = typeof x === 'object' ? toArr(x.position || x) : [x, y, z]; npcState.set(this.id, { ...(npcState.get(this.id) || {}), p: v }); send({ t: 'npc', op: 'teleport', id: this.id, v }); }
   destroy() { send({ t: 'npc', op: 'remove', id: this.id }); }
 }
+// saved data: requests go to the game, which answers later
+const dataWaits = new Map(); let dataSeq = 0;
+const ask = (op, args) => new Promise((res, rej) => { const req = ++dataSeq; dataWaits.set(req, { res, rej }); send({ t: 'data', op, req, ...args }); });
+const board = name => Object.freeze({
+  set: v => ask('boardSet', { board: String(name), value: Number(v) || 0 }),           // your score on this leaderboard
+  add: v => ask('boardAdd', { board: String(name), value: Number(v) || 0 }),           // add to your score → new score
+  best: v => ask('boardBest', { board: String(name), value: Number(v) || 0 }),         // keep only if it beats your score
+  lowest: v => ask('boardLow', { board: String(name), value: Number(v) || 0 }),        // keep only if lower (best times)
+  mine: () => ask('boardMine', { board: String(name) }),
+  top: (n = 10, lowFirst = false) => ask('boardTop', { board: String(name), n: Math.min(100, Math.max(1, n)), low: !!lowFirst }),
+});
 const pub = p => ({ id: p.id, name: p.name, position: asVec(p.pos || [0, 0, 0]), isHost: roster[0]?.id === p.id, isMe: p.id === me.id });
 let tweenSeq = 0; const tweenDone = new Map();
 const toArr = v => Array.isArray(v) ? v.slice(0, 3).map(Number) : v && typeof v === 'object' ? [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0] : null;
@@ -131,6 +142,14 @@ const game = {
   },
   // show or hide other players' name tags on your screen (e.g. hide them from the seeker)
   showNametags(on = true) { send({ t: 'ui', op: 'names', v: !!on }); },
+  // ---- saved data: kept for each player in this game, even after they leave ----
+  data: Object.freeze({
+    load: (key, fallback = null) => ask('load', { key: String(key) }).then(v => (v === null || v === undefined ? fallback : v)),
+    save: (key, value) => ask('save', { key: String(key), value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }),
+    remove: key => ask('save', { key: String(key), value: null }),
+    increment: (key, by = 1) => ask('inc', { key: String(key), by: Number(by) || 0 }),
+    leaderboard: board,
+  }),
   // ---- multiplayer ----
   get me() { return { id: me.id, name: me.name }; },
   players() { return roster.map(pub); },
@@ -214,6 +233,7 @@ self.onmessage = e => {
     shared.set(m.k, m.v);
     if (old !== now) { fire(sharedHandlers.get(m.k), m.v); fire(sharedHandlers.get('*'), m.k, m.v); }
   }
+  else if (m.t === 'dataRes') { const w = dataWaits.get(m.req); dataWaits.delete(m.req); if (w) m.ok ? w.res(m.value) : w.rej(new Error(m.error || 'Saving failed')); }
   else if (m.t === 'npcArrived') { npcWaits.get(m.seq)?.(m.ok); npcWaits.delete(m.seq); }
   else if (m.t === 'event') fire(eventHandlers.get(m.name), m.data, m.from || {});
   else if (m.t === 'moved') { const s = parts.get(m.id); if (s) s.pos = m.pos; }

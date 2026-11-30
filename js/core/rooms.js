@@ -3,7 +3,7 @@ import { r, val, set, update, remove, push, get, query, orderByChild, startAt, e
 import { ME } from './auth.js';
 import { randomId } from './ui.js';
 
-const visible = rm => rm && rm.public !== false && !rm.hidden;
+const visible = rm => rm && rm.public !== false && !rm.hidden && !rm.modHidden;   // modHidden: taken down by a moderator
 const list = obj => Object.entries(obj || {}).map(([id, v]) => ({ id, ...v }));
 
 export async function search(text, limit = 40) {

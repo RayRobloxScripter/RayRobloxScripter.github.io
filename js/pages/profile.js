@@ -1,4 +1,5 @@
 // A player's profile: their 3D avatar, friend button, friends and rooms.
+import { reportDialog } from '../core/moderation.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { $, el, esc, spinner, toast, timeAgo, avatarColor, initials } from '../core/ui.js';
 import { renderNav } from '../core/nav.js';
@@ -41,6 +42,7 @@ async function main() {
       else if (p.prefs?.friendReqs === 'nobody') acts.append(el('span', { class: 'dim small', text: 'Not accepting friend requests' }));
       else b('Add friend', 'primary', () => sendRequest(pid).then(() => toast('Friend request sent')));
       if (st?.online && st.room?.id) acts.append(el('a', { class: 'btn ghost', href: (st.room.id.startsWith('w_') ? '/play.html?world=' + st.room.id.slice(2) : '/play.html?room=' + st.room.id) + (st.room.server ? '&server=' + st.room.server : '') }, 'Join game'));
+      const rep = el('button', { class: 'btn ghost', title: 'Report this player' }, '🚩 Report'); rep.onclick = () => reportDialog({ type: 'player', target: pid, targetName: p.username }); acts.append(rep);
     };
     paint();
   }

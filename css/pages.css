@@ -127,3 +127,8 @@
   .hbell { display: none; }
   .htile { flex-basis: 70vw; max-width: 280px; }
 }
+
+/* moderation */
+.mod-card { margin-bottom: .8rem; }
+.mod-reason { background: rgba(255,93,108,.14); border: 1px solid rgba(255,93,108,.35); color: #ffb1b9; }
+.mod-quote { margin: .6rem 0 0; padding: .5rem .8rem; border-left: 3px solid var(--line2); background: rgba(255,255,255,.04); border-radius: 0 10px 10px 0; font-style: italic; }

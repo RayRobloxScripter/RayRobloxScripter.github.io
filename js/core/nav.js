@@ -3,6 +3,7 @@ import { el, esc, $, avatarColor, initials, toast } from './ui.js';
 import { ME, signOut } from './auth.js';
 import { watchRequests, accept, decline } from './friends.js';
 import { watchInvites, dismissInvite } from './servers.js';
+import { ADMINS } from './moderation.js';
 import * as S from './settings-store.js';
 
 export function renderNav(active = '') {
@@ -26,7 +27,7 @@ export function renderNav(active = '') {
   if (q) host.querySelector('input[name=q]').value = q;
   host.querySelector('#navSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); location.href = '/index.html' + (v ? '?q=' + encodeURIComponent(v) : ''); };
   const menu = el('div', { class: 'menu hide' });
-  menu.innerHTML = `<a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}">Profile</a><a href="/settings.html">Settings</a><a href="/studio.html">My rooms</a><button id="soBtn">Sign out</button>`;
+  menu.innerHTML = `<a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}">Profile</a><a href="/settings.html">Settings</a><a href="/studio.html">My rooms</a>${ADMINS.includes(ME?.pid) ? '<a href="/mod.html">🛡️ Moderation</a>' : ''}<button id="soBtn">Sign out</button>`;
   host.append(menu);
   const toggle = () => menu.classList.toggle('hide');
   host.querySelector('#meBtn').onclick = toggle;

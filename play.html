@@ -10,7 +10,8 @@
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/game.css">
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
-  <script type="module" src="/js/pages/play.js"></script>
+  <script src="/js/game-error.js"></script>
+  <script type="module" src="/js/pages/play.js" onerror="PLAYERR_CODE_FAILED()"></script>
 </head>
 <body>
   <canvas id="view" tabindex="0" aria-label="Game view"></canvas>

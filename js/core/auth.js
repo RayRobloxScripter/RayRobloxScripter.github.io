@@ -60,6 +60,20 @@ function showBanned() {
   g.node.querySelector('#outBtn').onclick = () => signOut();
   return new Promise(() => {});
 }
+// banned on Playerr by a moderator (bans/<pid>): reason and how long
+async function playerrBan(pid) { const b = await val(`bans/${pid}`).catch(() => null); return b && b.until > Date.now() ? b : null; }
+function showPlayerrBanned(b) {
+  const forever = b.until > 8e15, until = new Date(b.until);
+  const g = gate(`${LOGO}
+    <div class="gate-icon">⛔</div>
+    <h1>You’re banned from Playerr</h1>
+    <p class="dim">A moderator banned this account for breaking Playerr’s rules.</p>
+    <div class="ban-box"><div><span class="dim">Reason</span><b>${esc(b.reason || 'Breaking the rules')}</b></div>
+      <div><span class="dim">Ends</span><b>${forever ? 'Never (permanent)' : esc(until.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</b></div></div>
+    <button class="btn ghost" id="outBtn">Sign out</button>`, 'danger');
+  g.node.querySelector('#outBtn').onclick = () => signOut();
+  return new Promise(() => {});
+}
 function showError(title, text) {
   const g = gate(`${LOGO}<div class="gate-icon">⚠️</div><h1>${esc(title)}</h1><p class="dim">${esc(text)}</p><button class="btn primary" id="retry">Try again</button>`);
   g.node.querySelector('#retry').onclick = () => location.reload();
@@ -108,6 +122,7 @@ export async function requireAccount() {
     console.error(e);
     return showError('Couldn’t open your account', 'The database refused the request (' + e.message + '). Check that the Playerr database rules are published.');
   }
+  { const pb = await playerrBan(sess.pid); if (pb) { loading.close(); return showPlayerrBanned(pb); } }
   let profile = await val(`profiles/${sess.pid}`);
   loading.close();
   ME = { uid: user.uid, acc: sess.acc, pid: sess.pid, profile: profile || {}, syncName: sess.name, email: sess.email, help: sess.help, token: sess.token };
@@ -138,6 +153,7 @@ async function verifyInBackground(user, sess) {
     if (sess.banned) return showBanned();
     if (await val(`uidmap/${user.uid}`).catch(() => null) !== sess.acc) await set(r(`uidmap/${user.uid}`), sess.acc);
     await set(r(`owners/${sess.pid}`), sess.acc);
+    { const pb = await playerrBan(sess.pid); if (pb) return showPlayerrBanned(pb); }
     await update(r(`users/${sess.acc}`), { pub: sess.pid, syncName: sess.name ?? null, email: sess.email ?? null, lastLogin: Date.now() });
     const profile = await val(`profiles/${sess.pid}`);
     if (!profile || !profile.username || profile.deactivated) {    // something changed elsewhere: do the full check
