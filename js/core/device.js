@@ -38,6 +38,7 @@ export function outdatedDevice(ua = navigator.userAgent) {
 }
 // shows a full-screen message and returns true when the device is too old
 export function blockOutdatedDevice() {
+  if (window.PLAYERR_OUTDATED) return true;               // legacy-check.js is already showing the update screen
   if (!outdatedDevice()) return false;
   document.title = 'Please update · Playerr';
   document.body.innerHTML = `<div style="position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#0b0d12;color:#fff;font:600 1.15rem/1.5 system-ui,sans-serif;text-align:center;z-index:9999">
