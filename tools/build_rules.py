@@ -18,6 +18,79 @@ def OWN(pid): return f"({LINKED} && root.child('owners/' + {pid}).val() === {ME}
 BY = "newData.child('by').val()"
 ROOM_OWNER = lambda rid: OWN(f"root.child('rooms/' + {rid} + '/owner').val()")
 SIGNED = "auth != null"
+# servers (see js/core/servers.js). In presence rules $rid is the server key.
+SRV = "root.child('servers/' + $rid)"
+JOIN_OK = ("((" + SRV + ".child('locked').val() !== true) || (" + SRV + ".child('reconnect').val() !== false && " + SRV + ".child('members/' + $pid).exists()))"
+           " && (!" + SRV + ".child('access').exists() || " + SRV + ".child('access').val() === 'public' || " + SRV + ".child('owner').val() === $pid"
+           " || (" + SRV + ".child('access').val() === 'friends' && (" + SRV + ".child('friendsOf').val() === $pid || root.child('friends/' + " + SRV + ".child('friendsOf').val() + '/' + $pid).exists()))"
+           " || (" + SRV + ".child('access').val() === 'invite' && " + SRV + ".child('invited/' + $pid).exists()))")
+def _own_expr(x): return f"({LINKED} && root.child('owners/' + {x}).val() === {ME})"
+SRV_OR_ROOM_OWNER = "(" + _own_expr(SRV + ".child('owner').val()") + " || " + _own_expr("root.child('rooms/' + " + SRV + ".child('room').val() + '/owner').val()") + ")"
+SRV_OR_ROOM_OWNER_K = SRV_OR_ROOM_OWNER     # same check, used under servers/$rid/kicked
+NEW_OWNER = _own_expr("newData.parent().child('owner').val()")             # at servers/$rid/invited
+NEW_OWNER2 = _own_expr("newData.parent().parent().child('owner').val()")    # at servers/$rid/invited/$pid
+OWN_DATA_OWNER = _own_expr("data.child('owner').val()")
+# ---------- coins (see js/core/wallet.js) ----------
+SKIN_PRICES = {"gold_vanguard": 500, "shadow_ninja": 300, "angel": 750, "royal_riley": 600, "captain_vegas": 250,
+               "lava_goblin": 400, "frost_bot": 350, "chrome_bot": 450, "astronaut": 650, "neon_jester": 300,
+               # paid emotes (js/engine/character.js EMOTES with a price) are bought the same way
+               "emote_cheer": 150, "emote_salute": 100, "emote_shrug": 100, "emote_flex": 200, "emote_dab": 250}
+def N(k): return f"newData.child('{k}').val()"
+def D(k): return f"data.child('{k}').val()"
+RN = "newData.parent().parent()"                         # the whole database after the write (from wallet/$pid)
+SAME_TIMES = f"{N('earnAt')} === {D('earnAt')} && {N('dailyAt')} === {D('dailyAt')}"
+SAME_LAST = f"{N('last/at')} === {D('last/at')}"
+SAME_SALE = f"{N('sale/at')} === {D('sale/at')}"
+SAME_CLAW = f"{N('claw/at')} === {D('claw/at')}"
+LAST_KEY = f"{N('last/rid')} + '~' + {N('last/pass')}"
+W_CREATE = f"({OWN('$pid')} && !data.exists() && {N('bal')} === 100 && !newData.child('earnAt').exists() && !newData.child('dailyAt').exists() && !newData.child('last').exists())"
+W_EARN = f"({OWN('$pid')} && data.exists() && {N('bal')} === {D('bal')} + 5 && {N('earnAt')} === now && (!data.child('earnAt').exists() || {D('earnAt')} < now - 110000) && {N('dailyAt')} === {D('dailyAt')} && {SAME_LAST})"
+# these players can claim the daily bonus whenever they like (no 20-hour wait)
+NO_DAILY_WAIT_PIDS = ["exvq2i2ucwt7h4w2"]  # sync
+NO_DAILY_WAIT = "(" + " || ".join("$pid === '" + p + "'" for p in NO_DAILY_WAIT_PIDS) + ")"
+W_DAILY = f"({OWN('$pid')} && data.exists() && {N('bal')} === {D('bal')} + 50 && {N('dailyAt')} === now && (!data.child('dailyAt').exists() || {D('dailyAt')} < now - 72000000 || {NO_DAILY_WAIT}) && {N('earnAt')} === {D('earnAt')} && {SAME_LAST})"
+W_SHOP = (f"({OWN('$pid')} && data.exists() && {N('last/kind')} === 'shop' && {N('last/at')} === now && {N('bal')} === {D('bal')} - {N('last/price')} && {N('bal')} >= 0 && {SAME_TIMES}"
+          f" && {RN}.child('ownedAvatars/' + $pid + '/' + {N('last/item')}).val() === true && !root.child('ownedAvatars/' + $pid + '/' + {N('last/item')}).exists())")
+PASS = f"root.child('passes/' + {N('last/rid')} + '/' + {N('last/pass')})"
+CREATOR = f"root.child('rooms/' + {N('last/rid')} + '/owner').val()"
+W_BUY = (f"({OWN('$pid')} && data.exists() && {N('last/kind')} === 'buy' && {N('last/at')} === now && {N('bal')} === {D('bal')} - {N('last/price')} && {N('bal')} >= 0 && {SAME_TIMES}"
+         f" && {PASS}.child('price').val() === {N('last/price')} && {PASS}.child('removed').val() !== true"
+         f" && {RN}.child('owned/' + $pid + '/' + {LAST_KEY} + '/at').val() === now && !root.child('owned/' + $pid + '/' + {LAST_KEY}).exists()"
+         f" && {CREATOR} !== $pid && {RN}.child('wallet/' + {CREATOR} + '/sale/at').val() === now)")
+SB = N('sale/buyer')
+SALE_OK = (f"{N('sale/at')} === now && root.child('rooms/' + {N('sale/rid')} + '/owner').val() === $pid && {OWN(SB)}"
+           f" && {RN}.child('wallet/' + {SB} + '/last/kind').val() === 'buy' && {RN}.child('wallet/' + {SB} + '/last/at').val() === now"
+           f" && {RN}.child('wallet/' + {SB} + '/last/price').val() === {N('sale/price')} && {RN}.child('wallet/' + {SB} + '/last/rid').val() === {N('sale/rid')} && {RN}.child('wallet/' + {SB} + '/last/pass').val() === {N('sale/pass')}")
+W_CREDIT = f"(data.exists() && {SALE_OK} && {N('bal')} === {D('bal')} + {N('sale/price')} / 10 * 9 && {SAME_TIMES} && {SAME_LAST} && {SAME_CLAW})"
+W_CREDIT_NEW = f"(!data.exists() && {SALE_OK} && {N('bal')} === 100 + {N('sale/price')} / 10 * 9 && !newData.child('earnAt').exists() && !newData.child('dailyAt').exists() && !newData.child('last').exists())"
+OWNED = f"root.child('owned/' + $pid + '/' + {LAST_KEY})"
+W_REFUND = (f"({OWN('$pid')} && data.exists() && {N('last/kind')} === 'refund' && {N('last/at')} === now && {SAME_TIMES}"
+            f" && {OWNED}.child('price').val() === {N('last/price')} && {OWNED}.child('price').val() > 500 && {OWNED}.child('at').val() > now - 2592000000 && {OWNED}.child('refunded').val() !== true"
+            f" && {RN}.child('owned/' + $pid + '/' + {LAST_KEY} + '/refunded').val() === true && {N('bal')} === {D('bal')} + {N('last/price')}"
+            f" && (!root.child('rooms/' + {N('last/rid')}).exists() || root.child('rooms/' + {N('last/rid')} + '/public').val() === false || !{PASS}.exists() || {PASS}.child('removed').val() === true)"
+            f" && {RN}.child('wallet/' + {OWNED}.child('creator').val() + '/claw/at').val() === now)")
+CB = N('claw/buyer')
+W_CLAW = (f"(data.exists() && {N('claw/at')} === now && {OWN(CB)} && root.child('owned/' + {CB} + '/' + {N('claw/rid')} + '~' + {N('claw/pass')} + '/creator').val() === $pid"
+          f" && {N('bal')} === {D('bal')} - {N('claw/price')} / 10 * 9 && {RN}.child('wallet/' + {CB} + '/last/kind').val() === 'refund' && {RN}.child('wallet/' + {CB} + '/last/at').val() === now"
+          f" && {RN}.child('wallet/' + {CB} + '/last/price').val() === {N('claw/price')} && {SAME_TIMES} && {SAME_LAST} && {SAME_SALE})")
+WALLET_WRITE = " || ".join([W_CREATE, W_EARN, W_DAILY, W_SHOP, W_BUY, W_CREDIT, W_CREDIT_NEW, W_REFUND, W_CLAW])
+RN3 = "newData.parent().parent().parent()"               # the whole database after the write (from x/$pid/$item)
+def SKIN_RULE(item, price): return {".write": f"{OWN('$pid')} && !data.exists() && newData.val() === true && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'shop' && {RN3}.child('wallet/' + $pid + '/last/item').val() === '{item}' && {RN3}.child('wallet/' + $pid + '/last/price').val() === {price} && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"}
+OWNED_NEW = (f"!data.exists() && {N('at')} === now && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'buy' && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"
+             f" && {N('price')} === {RN3}.child('wallet/' + $pid + '/last/price').val() && {N('rid')} + '~' + {N('pass')} === $k && {N('creator')} === root.child('rooms/' + {N('rid')} + '/owner').val()")
+OWNED_REFUND = (f"data.exists() && {N('refunded')} === true && {D('refunded')} !== true && {N('price')} === {D('price')} && {N('at')} === {D('at')} && {N('creator')} === {D('creator')} && {N('rid')} === {D('rid')} && {N('pass')} === {D('pass')}"
+                f" && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'refund' && {RN3}.child('wallet/' + $pid + '/last/at').val() === now")
+# Team Create: the room's owner or a collaborator
+def EDITOR(p): return f"(root.child('rooms/' + $rid + '/owner').val() === {p} || root.child('roomCollab/' + $rid + '/' + {p}).exists())"
+ROOM_OWNER_HERE = _own_expr("root.child('rooms/' + $rid + '/owner').val()")
+# moderators (sync) and bans: bans/<pid>/until is a time in ms (permanent = far in the future)
+ADMIN_PIDS = ["exvq2i2ucwt7h4w2"]
+ADMIN = "(" + " || ".join(_own_expr("'" + p + "'") for p in ADMIN_PIDS) + ")"
+# (a missing ban must count as "not banned": comparing a missing value with now is an error in rules = deny)
+def NOT_BANNED(pid): return f"(!root.child('bans/' + {pid}).exists() || root.child('bans/' + {pid} + '/until').val() < now)"
+OWN_BY_NEW = _own_expr("newData.child('by').val()")
+OWN_BY_OLD = _own_expr("data.child('by').val()")
+OWNER_OR_OPEN = f"{LINKED} && (!newData.parent().child('owner').exists() || " + _own_expr("newData.parent().child('owner').val()") + ")"
 # Usernames no one can take (lowercase). "sync" is deliberately not here — it already belongs to the owner.
 RESERVED = ["playerr", "playerrofficial", "official", "admin", "administrator", "moderator", "mod", "staff", "support", "help",
             "dash", "system", "root", "owner", "security", "team", "playerr_team", "playerrstaff", "playerr_support"]
@@ -47,16 +120,17 @@ rules = {
       ".validate": "$name.matches(/^[a-z0-9_]{3,20}$/) && newData.isString() && !$name.matches(/^(" + "|".join(RESERVED) + ")$/)"}},
     "status": {".read": SIGNED, "$pid": {".write": OWN("$pid")}},
     "rooms": {".read": SIGNED, ".indexOn": ["nameLower", "visits", "createdAt", "owner"], "$rid": {
-      ".write": f"{LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME}))",
-      ".validate": "!data.exists() || newData.child('owner').val() === data.child('owner').val()",
+      ".write": f"({LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME})) && " + NOT_BANNED("newData.child('owner').val()") + ") || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && " + OWN("newData.child('editor').val()") + " && " + NOT_BANNED("newData.child('editor').val()") + ")",
+      ".validate": "(!data.exists() || newData.child('owner').val() === data.child('owner').val()) && (newData.child('modHidden').val() === data.child('modHidden').val() || " + ADMIN + ")",
       "name": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 50"},
       "desc": {".validate": "newData.isString() && newData.val().length <= 1000"},
       "thumb": {".validate": "newData.isString() && newData.val().length < 160000"},
-      "visits": {".write": SIGNED, ".validate": "newData.isNumber() && ((!data.exists() && newData.val() === 1) || newData.val() === data.val() + 1)"},
+      "modHidden": {".write": ADMIN, ".validate": "newData.val() === true"},
+      "visits": {".write": SIGNED, ".validate": "newData.isNumber() && ((!data.exists() && (newData.val() === 0 || newData.val() === 1)) || newData.val() === data.val() + 1)"},
       "likes": {".write": SIGNED, ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() <= 1) || newData.val() === data.val() + 1 || newData.val() === data.val() - 1)"}}},
     "roomData": {"$rid": {
-      ".read": f"auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || {ROOM_OWNER('$rid')})",
-      ".write": f"{LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME}))",
+      ".read": f"auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || {ROOM_OWNER('$rid')} || root.child('roomCollab/' + $rid).exists())",
+      ".write": f"({LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME}))) || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && " + OWN("newData.child('editor').val()") + ")",
       ".validate": "newData.child('json').isString() && newData.child('json').val().length < 2500000 && newData.child('script').isString() && newData.child('script').val().length < 100000"}},
     "roomLikes": {"$rid": {"$pid": {".read": SIGNED, ".write": OWN("$pid"), ".validate": "newData.val() === true"}}},
     "roomPhotos": {"$rid": {
@@ -65,14 +139,41 @@ rules = {
       "$photo": {
         ".write": f"{LINKED} && ((!data.exists() && newData.exists() && root.child('owners/' + newData.child('by').val()).val() === {ME}) || (data.exists() && !newData.exists() && (root.child('owners/' + data.child('by').val()).val() === {ME} || {ROOM_OWNER('$rid')})))",
         ".validate": "newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/jpeg') && newData.child('data').val().length < 420000 && newData.child('at').isNumber()"}}},
+    # presence/<server>/<player>. Joining a server is checked here: not kicked, not locked (a game in progress —
+    # except players who were already in, if the server allows reconnecting), and the access setting
+    # (public / the owner's friends / invited people). The server or room owner can remove anyone.
     "presence": {"$rid": {".read": SIGNED, "$pid": {
-      ".write": OWN("$pid"),
+      ".write": f"({OWN('$pid')} && (!newData.exists() || ({NOT_BANNED('$pid')} && !{SRV}.child('kicked/' + $pid).exists() && (data.exists() || {JOIN_OK})))) || (!newData.exists() && ({SRV_OR_ROOM_OWNER} || {ADMIN}))",
       ".validate": "newData.child('n').isString() && newData.child('n').val().length <= 20"}}},
+    "servers": {".read": SIGNED, ".indexOn": ["room", "owner"], "$rid": {
+      # delete a server: its owner, or anyone once a public server has sat idle for 15 minutes
+      ".write": f"{LINKED} && !newData.exists() && ({OWN_DATA_OWNER} || (!data.child('owner').exists() && data.child('t').val() < now - 900000))",
+      "room": {".write": f"{LINKED} && !data.exists()", ".validate": "newData.isString() && newData.val().length <= 40"},
+      "owner": {".write": f"!data.exists() && {OWN('newData.val()')}"},
+      "private": {".write": f"{LINKED} && !data.exists()", ".validate": "newData.isBoolean()"},
+      "name": {".write": OWNER_OR_OPEN, ".validate": "newData.isString() && newData.val().length <= 40"},
+      "access": {".write": OWNER_OR_OPEN, ".validate": "newData.isString() && newData.val().matches(/^(public|friends|invite)$/)"},
+      "friendsOf": {".write": OWNER_OR_OPEN, ".validate": "newData.isString() && newData.val().length <= 20"},
+      "invited": {".write": NEW_OWNER, "$pid": {".write": NEW_OWNER2, ".validate": "newData.val() === true"}},
+      "locked": {".write": LINKED, ".validate": "newData.isBoolean()"},
+      "reconnect": {".write": LINKED, ".validate": "newData.isBoolean()"},
+      "at": {".write": f"{LINKED} && !data.exists()", ".validate": "newData.isNumber()"},
+      "t": {".write": LINKED, ".validate": "newData.isNumber()"},
+      "members": {"$pid": {".write": OWN("$pid"), ".validate": "newData.val() === true"}},
+      "kicked": {"$pid": {".write": SRV_OR_ROOM_OWNER_K, ".validate": "newData.val() === true"}},
+      # room scripts: shared state (JSON text) and events
+      "state": {"$k": {".write": LINKED, ".validate": "newData.isString() && newData.val().length < 4000"}},
+      "ev": {"$e": {".write": f"{LINKED} && (!data.exists() || !newData.exists())", ".validate": "newData.child('at').isNumber() && newData.child('d').isString() && newData.child('d').val().length <= 2000"}},
+      "$other": {".validate": False}}},
+    # "X invited you to Y": the sender writes it, the receiver (or sender) removes it
+    "invites": {"$to": {".read": OWN("$to"), "$id": {
+      ".write": f"{LINKED} && ((!data.exists() && newData.exists() && {OWN_BY_NEW}) || (data.exists() && !newData.exists() && ({OWN('$to')} || {OWN_BY_OLD})))",
+      ".validate": "newData.child('at').isNumber() && newData.child('link').isString() && (newData.child('link').val().beginsWith('/play.html?') || newData.child('link').val().beginsWith('/index.html?party=')) && newData.child('link').val().length < 200 && newData.child('title').isString() && newData.child('title').val().length <= 60"}}},
     "chat": {"$rid": {
       ".read": SIGNED,
       ".write": f"!newData.exists() && {ROOM_OWNER('$rid')}",
       "$msg": {
-        ".write": "!data.exists() && newData.exists() && " + OWN("newData.child('by').val()"),
+        ".write": "(!data.exists() && newData.exists() && " + OWN("newData.child('by').val()") + " && " + NOT_BANNED("newData.child('by').val()") + ") || (data.exists() && !newData.exists() && " + ADMIN + ")",
         ".validate": "newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200 && newData.child('at').isNumber()"}}},
     "friendReqs": {"$to": {
       ".read": OWN("$to"),
@@ -80,6 +181,42 @@ rules = {
       "$from": {
         ".read": OWN("$from"),
         ".write": f"{LINKED} && ((!data.exists() && newData.exists() && {OWN('$from')} && $from !== $to && root.child('profiles/' + $to + '/prefs/friendReqs').val() !== 'nobody' && !root.child('friends/' + $to + '/' + $from).exists()) || (!newData.exists() && ({OWN('$to')} || {OWN('$from')})))"}}},
+    # shared cars: anyone signed in can drive / ride (seats are claimed with a transaction in the game)
+    "vehicles": {"$rid": {".read": SIGNED, "$car": {".write": LINKED, ".validate": "newData.hasChildren(['t'])"}}},
+    # saved data for room scripts (game.data): each player's own values per game, and leaderboards
+    "gameData": {"$game": {"$pid": {".read": OWN("$pid"), ".write": OWN("$pid"),
+      "$k": {".validate": "newData.isString() && newData.val().length < 4000 && $k.matches(/^[A-Za-z0-9_-]{1,40}$/)"}}}},
+    "gameBoards": {"$game": {"$board": {".read": SIGNED, ".indexOn": ["v"], "$pid": {".write": OWN("$pid"),
+      ".validate": "newData.child('v').isNumber() && newData.child('n').isString() && newData.child('n').val().length <= 20"}}}},
+    # safety: anyone signed in can send a report; only moderators can read or remove them
+    "reports": {".read": ADMIN, ".indexOn": ["at"], "$id": {
+      ".write": f"({LINKED} && !data.exists() && newData.exists() && " + OWN("newData.child('by').val()") + ") || (" + ADMIN + " && !newData.exists())",
+      ".validate": "newData.child('type').isString() && newData.child('type').val().matches(/^(player|room|chat)$/) && newData.child('reason').isString() && newData.child('reason').val().length <= 60 && newData.child('details').isString() && newData.child('details').val().length <= 500 && newData.child('at').isNumber()"}},
+    # bans (moderators only); a player can read their own ban
+    "bans": {".read": ADMIN, "$pid": {".read": OWN("$pid"), ".write": ADMIN,
+      ".validate": "newData.child('until').isNumber() && newData.child('reason').isString() && newData.child('reason').val().length <= 200"}},
+    # coins: every change must be one of the allowed kinds (start, playing, daily, shop, pass purchase, creator's 90%, refund)
+    "wallet": {"$pid": {".read": OWN("$pid"), ".write": WALLET_WRITE, ".validate": "newData.child('bal').isNumber()",
+      "last": {".validate": "newData.child('kind').isString() && newData.child('price').isNumber() && newData.child('price').val() > 0"}}},
+    "ownedAvatars": {"$pid": dict({".read": SIGNED, "$other": {".validate": False}}, **{k: SKIN_RULE(k, v) for k, v in SKIN_PRICES.items()})},
+    "owned": {"$pid": {".read": OWN("$pid"), "$k": {".write": OWN("$pid") + " && ((" + OWNED_NEW + ") || (" + OWNED_REFUND + "))"}}},
+    # game passes (made by the room's owner)
+    "passes": {".read": SIGNED, "$rid": {"$pass": {".write": ROOM_OWNER_HERE,
+      ".validate": "!newData.exists() || (newData.child('name').isString() && newData.child('name').val().length <= 40 && newData.child('price').isNumber() && newData.child('price').val() >= 10 && newData.child('price').val() <= 100000 && newData.child('price').val() % 10 === 0)"}}},
+    # Team Create
+    "roomCollab": {".read": SIGNED, "$rid": {"$pid": {".write": f"{ROOM_OWNER_HERE} || ({OWN('$pid')} && !newData.exists())", ".validate": "newData.isString() && newData.val().length <= 20"}}},
+    "collabIndex": {"$pid": {".read": OWN("$pid"), "$rid": {".write": f"{ROOM_OWNER_HERE} || ({OWN('$pid')} && !newData.exists())", ".validate": "newData.val() === true"}}},
+    "teamCreate": {"$rid": {".read": SIGNED,
+      "who": {"$pid": {".write": f"{OWN('$pid')} && {EDITOR('$pid')}"}},
+      "ops": {"$op": {".write": f"(!data.exists() && newData.exists() && {OWN(N('by'))} && {EDITOR(N('by'))}) || (data.exists() && !newData.exists() && {OWN(D('by'))})",
+        ".validate": "newData.child('at').isNumber() && newData.child('kind').isString()"}}}},
+    # parties
+    "parties": {".read": SIGNED, "$id": {
+      ".write": f"(!data.exists() && newData.exists() && {OWN(N('leader'))} && newData.child('members/' + newData.child('leader').val()).exists()) || (data.exists() && {OWN(D('leader'))})",
+      "members": {"$pid": {".write": f"{OWN('$pid')} && (!newData.exists() || root.child('parties/' + $id + '/invited/' + $pid).exists() || root.child('parties/' + $id + '/leader').val() === $pid)", ".validate": "newData.child('n').isString()"}}}},
+    "partyOf": {"$pid": {".read": OWN("$pid"), ".write": f"{OWN('$pid')} && (!newData.exists() || root.child('parties/' + newData.val() + '/members/' + $pid).exists() || newData.parent().parent().child('parties/' + newData.val() + '/members/' + $pid).exists())"}},
+    "partyChat": {"$id": {".read": SIGNED, "$m": {".write": f"!data.exists() && {OWN(N('by'))} && root.child('parties/' + $id + '/members/' + newData.child('by').val()).exists()",
+      ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 200"}}},
     "friends": {".read": SIGNED, "$a": {"$b": {
       ".write": f"{LINKED} && (({OWN('$a')} && (!newData.exists() || data.exists() || root.child('friendReqs/' + $a + '/' + $b).exists())) || ({OWN('$b')} && (!newData.exists() || root.child('friendReqs/' + $b + '/' + $a).exists())))",
       ".validate": "newData.val() === true"}}},
