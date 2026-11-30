@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import * as S from '../core/settings-store.js';
+import { GPU } from './gpu.js';
 
 // Sun rays: march from each pixel towards the sun on screen, collecting bright sky that is visible
 // along the way. Anything dark in front of the sun (trees, buildings, clouds' shadowed undersides)
@@ -59,10 +60,19 @@ const LOOKS = {
 const v3 = a => new THREE.Vector3(...a);
 
 export class Cinematic {
-  constructor(renderer, q) {
+  constructor(renderer, q, nodes = false) {
     this.r = renderer; this.q = q;
-    this.rays = new ShaderPass(RaysShader);
-    this.grade = new ShaderPass(GradeShader);
+    if (nodes) {
+      // WebGPU: the renderer builds the shaders from nodes; these are their uniforms. "enabled" is applied
+      // through the strength / mix uniforms, so turning an effect on or off never rebuilds anything.
+      const U = v => GPU.T.uniform(v);
+      const un = sh => Object.fromEntries(Object.entries(sh.uniforms).filter(([k]) => k !== 'tDiffuse').map(([k, v]) => [k, U(v.value?.clone ? v.value.clone() : v.value)]));
+      const fx = sh => ({ uniforms: un(sh), _on: true, get enabled() { return this._on; }, set enabled(v) { this._on = v; if (this.uniforms.uMix) this.uniforms.uMix.value = v ? 1 : 0; } });
+      this.rays = fx(RaysShader); this.grade = fx(GradeShader);
+    } else {
+      this.rays = new ShaderPass(RaysShader);
+      this.grade = new ShaderPass(GradeShader);
+    }
     this.sunScreen = new THREE.Vector3();
   }
   // env: Environment (sun direction, time), camera: the game camera
@@ -84,6 +94,7 @@ export class Cinematic {
     }
     u.uStrength.value += ((strength * 0.9) - u.uStrength.value) * 0.15;
     this.rays.enabled = this.r.effects !== false && u.uStrength.value > 0.003;
+    if (this.r.webgpu && this.r.effects === false) u.uStrength.value = 0;
     // --- grading: blend day / golden hour / night by the sun's height
     this.grade.enabled = !!s.grading && this.r.effects !== false;
     if (!this.grade.enabled) return;

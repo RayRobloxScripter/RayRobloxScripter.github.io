@@ -4,17 +4,21 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { smooth, lerp, rng } from './noise.js';
 import * as S from '../core/settings-store.js';
 import { setNight } from './materials.js';
+import { GPU, makePoints } from './gpu.js';
+
+const newSky = () => (GPU.webgpu ? new GPU.SkyMesh() : new Sky());
+const skyUniforms = sky => (sky.material.uniforms || sky);          // SkyMesh keeps its uniforms on itself
 
 export class Environment {
   constructor(scene, renderer, q, opts = {}) {
     this.scene = scene; this.renderer = renderer; this.q = q;
     this.opts = { time: 14, fog: 1, turbidity: 2.6, ...opts };
-    this.sky = new Sky(); this.sky.scale.setScalar(9000); scene.add(this.sky);
-    this.envSky = new Sky(); this.envSky.scale.setScalar(100);
+    this.sky = newSky(); this.sky.scale.setScalar(9000); scene.add(this.sky);
+    this.envSky = newSky(); this.envSky.scale.setScalar(100);
     this.envScene = new THREE.Scene(); this.envScene.add(this.envSky);
     this.envGround = new THREE.Mesh(new THREE.CircleGeometry(95, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3a3f36 }));
     this.envGround.position.y = -4; this.envScene.add(this.envGround);
-    this.pmrem = new THREE.PMREMGenerator(renderer.r);
+    this.pmrem = GPU.webgpu ? new GPU.W.PMREMGenerator(renderer.r) : new THREE.PMREMGenerator(renderer.r);
 
     this.sun = new THREE.DirectionalLight(0xfff4e5, 3);
     this.sun.castShadow = q.shadows;
@@ -44,7 +48,7 @@ export class Environment {
     const day = smooth(-4, 8, elev), golden = 1 - smooth(4, 26, elev);
     this.night = 1 - smooth(-10, 2, elev);
     for (const sky of [this.sky, this.envSky]) {
-      const u = sky.material.uniforms;
+      const u = skyUniforms(sky);
       u.turbidity.value = this.opts.turbidity + golden * 4; u.rayleigh.value = lerp(1.0, 2.2, golden) * (1 - this.night * 0.7);   // higher values leave a dark disc overhead
       u.mieCoefficient.value = 0.0025 + golden * 0.004; u.mieDirectionalG.value = 0.86;
       u.sunPosition.value.copy(this.sunDir);
@@ -74,6 +78,9 @@ export class Environment {
     f.density = Math.max(want, 2.2 / (this.q.drawDistance || 1500) * 0.35);
   }
   rebuildEnvMap() {
+    // WebGPU: redraw into the same texture (swapping it for a new one and freeing the old one while frames
+    // still use it blanks the screen)
+    if (GPU.webgpu && this.envRT) { this.pmrem.fromScene(this.envScene, 0.02, 0.1, 300, { renderTarget: this.envRT }); return; }
     const old = this.envRT;
     this.envRT = this.pmrem.fromScene(this.envScene, 0.02, 0.1, 300);
     this.scene.environment = this.envRT.texture;
@@ -107,6 +114,6 @@ function makeStars() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const m = new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, fog: false });
-  const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = -1;
+  const p = makePoints(g, m); p.frustumCulled = false; p.renderOrder = -1;
   return p;
 }

@@ -52,6 +52,7 @@
 .switch { position: relative; width: 46px; height: 27px; flex-shrink: 0; } .switch input { position: absolute; opacity: 0; inset: 0; cursor: pointer; margin: 0; z-index: 1; }
 .switch i { position: absolute; inset: 0; border-radius: 999px; background: rgba(255,255,255,.16); transition: .2s; } .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: .2s; }
 .switch input:checked + i { background: var(--acc); } .switch input:checked + i::after { transform: translateX(19px); } .switch input:focus-visible + i { outline: 2px solid var(--acc); outline-offset: 2px; }
+.switch.locked { opacity: .45; } .switch.locked input { cursor: not-allowed; } .srow-locked .sl span { color: var(--warn, #f0b35a); }
 .private-val { font-weight: 600; } .private-note { font-size: .8rem; color: var(--dim); margin-top: .15rem; }
 .danger-box { border-color: rgba(255,93,108,.35); }
 @media (max-width: 820px) {

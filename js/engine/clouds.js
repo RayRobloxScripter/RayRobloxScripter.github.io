@@ -2,6 +2,7 @@
 // the sun (bright, sun-coloured tops; darker grey undersides where they're thick), glow at sunset, go
 // dark at night, and thin out towards the horizon. They appear in water and floor reflections too.
 import * as THREE from 'three';
+import { GPU, valueNoise } from './gpu.js';
 
 export class Clouds {
   constructor(scene, { coverage = 0.45, height = 700, quality = 'high' } = {}) {
@@ -12,7 +13,8 @@ export class Clouds {
       uOffset: { value: new THREE.Vector2() },
     };
     const octaves = quality === 'low' ? 3 : quality === 'medium' ? 4 : 5;
-    this.mat = new THREE.ShaderMaterial({
+    if (GPU.webgpu) this.mat = cloudNodes(u, octaves);
+    else this.mat = new THREE.ShaderMaterial({
       uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
       vertexShader: `varying vec3 vW; varying vec2 vXZ;
         void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vXZ = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -63,4 +65,37 @@ export class Clouds {
     u.uNight.value = env.night;
   }
   set visible(v) { this.mesh.visible = v; }
+}
+
+// WebGPU: the same cloud shader as nodes
+function cloudNodes(u, octaves) {
+  const { MeshBasicNodeMaterial } = GPU.W;
+  const { Fn, vec2, vec3, vec4, float, uniform, smoothstep, clamp, mix, pow, max, dot, normalize, length, positionWorld, cameraPosition } = GPU.T;
+  const n = valueNoise();
+  const U = {}; for (const k in u) U[k] = uniform(u[k].value);
+  for (const k in u) u[k] = U[k];                  // update() writes .value: now straight into the nodes
+  const fbm = p0 => { let p = p0, a = 0.5, s = float(0); for (let i = 0; i < octaves; i++) { s = s.add(n(p).mul(a)); p = p.mul(2.03).add(vec2(1.7, 9.2)); a *= 0.5; } return s; };
+  const density = Fn(([p]) => {
+    const q = p.mul(0.0011).add(U.uOffset);
+    const warp = fbm(q.mul(0.6).add(U.uTime.mul(0.004)));
+    const d = fbm(q.add(warp.mul(0.8)));
+    const c = float(1).sub(U.uCoverage);
+    return smoothstep(c.sub(0.08), c.add(0.28), d);
+  });
+  const xz = positionWorld.xz;
+  const d = density(xz);
+  const toSun = normalize(U.uSunDir.xz.add(1e-4)).mul(90);
+  const lit = clamp(float(1).sub(density(xz.add(toSun)).sub(d.mul(0.4)).mul(1.2)), 0, 1);
+  const sunUp = smoothstep(-0.08, 0.25, U.uSunDir.y);
+  const bright = U.uSunColor.mul(1.2).add(U.uSkyColor.mul(0.3));
+  const shade = mix(U.uSkyColor.mul(0.75), vec3(0.55, 0.58, 0.64), 0.5);
+  let col = mix(bright, shade, clamp(d.mul(1.3), 0, 1).mul(float(1).sub(lit)).mul(0.85));
+  col = mix(shade.mul(0.8), col, sunUp);
+  col = col.add(U.uSunColor.mul(pow(max(dot(normalize(positionWorld.sub(cameraPosition)), U.uSunDir), 0), 12)).mul(float(1).sub(d)).mul(1.5).mul(sunUp));
+  col = mix(col, vec3(0.05, 0.06, 0.09), U.uNight.mul(0.85));
+  const fade = float(1).sub(smoothstep(2500, 5200, length(positionWorld.xz.sub(cameraPosition.xz))));
+  const alpha = smoothstep(0.03, 0.55, d).mul(fade).mul(mix(0.95, 0.75, U.uNight)).mul(d.greaterThan(0.03).select(1, 0));
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  m.colorNode = vec4(col.mul(2), alpha);
+  return m;
 }

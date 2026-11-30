@@ -1,5 +1,6 @@
 // Studio side panels: Explorer (every part), Properties (the selected part) and World (environment).
 import { el, esc } from '../core/ui.js';
+import { GRAPHICS_NEEDS, graphicsNeed } from '../engine/gpu.js';
 import { MATERIALS } from '../engine/materials.js';
 import { SHAPES } from '../engine/parts.js';
 import { BASES } from '../engine/world.js';
@@ -130,12 +131,15 @@ export function worldPanel(host, ed, onRebuild) {
     <div class="prop"><label>Fog</label><input type="range" id="wFog" min="0" max="4" step="0.1" value="${env.fog ?? 1}"></div>
     <div class="prop"><label>Gravity</label><input type="range" id="wGrav" min="4" max="60" step="1" value="${env.gravity ?? 24}"></div>
     <div class="prop"><label>Terrain seed</label><input class="input" type="number" id="wSeed" value="${env.seed ?? 7}"></div>
+    <div class="prop"><label>Players need</label><select class="input" id="wGfx" title="Which graphics system players must use to join">${Object.entries(GRAPHICS_NEEDS).map(([k, l]) => `<option value="${k}" ${k === graphicsNeed(d) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <p class="dim small" style="padding:0 .7rem">Players using the other one see a message telling them to switch it in Settings → Graphics.</p>
     <p class="dim small" style="padding:.4rem .7rem">Changing the ground, weather or seed rebuilds the world (your parts are kept).</p>
   </div>`;
   const $ = s => host.querySelector(s);
   $('#wTime').oninput = e => { env.time = Number(e.target.value); ed.world.env.opts.time = env.time; ed.world.env.setTime(env.time); ed.changed(); };
   $('#wFog').oninput = e => { env.fog = Number(e.target.value); ed.world.env.opts.fog = env.fog; ed.world.env.applyFog(); ed.changed(); };
   $('#wGrav').onchange = e => { env.gravity = Number(e.target.value); ed.changed(); };
+  $('#wGfx').onchange = e => { if (e.target.value === 'both') delete env.graphics; else env.graphics = e.target.value; ed.changed(); };
   const rebuild = () => { d.base = $('#wBase').value; env.weather = $('#wWeather').value; env.seed = Number($('#wSeed').value) || 7; onRebuild({ base: d.base, env, spawn: d.spawn }); };
   $('#wBase').onchange = rebuild; $('#wWeather').onchange = rebuild; $('#wSeed').onchange = rebuild;
 }

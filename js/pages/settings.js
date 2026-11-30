@@ -8,6 +8,7 @@ import * as S from '../core/settings-store.js';
 import { renderNav } from '../core/nav.js';
 import { applyDeviceClass } from '../core/device.js';
 import { avatarPreview } from '../core/avatar-preview.js';
+import { webgpuSupport } from '../engine/gpu.js';
 import { r, update, remove } from '../core/firebase.js';
 import { byOwner, deleteRoom } from '../core/rooms.js';
 import { listFriends, unfriend } from '../core/friends.js';
@@ -50,6 +51,16 @@ function settingRow(s) {
   if (s.kind === 'toggle') {
     const sw = el('label', { class: 'switch' }); const i = el('input', { type: 'checkbox', 'aria-label': s.label }); i.checked = !!v; sw.append(i, el('i'));
     i.onchange = () => save(i.checked); c.append(sw);
+    // WebGPU: can only be switched when the browser supports it (otherwise shown off and locked)
+    if (s.needs === 'webgpu') {
+      i.disabled = true; sw.classList.add('locked');
+      webgpuSupport().then(ok => {
+        if (ok) { i.disabled = false; sw.classList.remove('locked'); return; }
+        i.checked = false;
+        row.querySelector('.sl span').textContent = 'Your browser doesn’t support WebGPU (or it’s turned off in the browser), so Playerr uses WebGL.';
+        row.classList.add('srow-locked'); sw.title = 'Not available in this browser';
+      });
+    }
   } else if (s.kind === 'select') {
     const sel = el('select', { class: 'input', 'aria-label': s.label });
     s.options.forEach(o => sel.append(el('option', { value: o.v, selected: String(o.v) === String(v) }, o.l)));

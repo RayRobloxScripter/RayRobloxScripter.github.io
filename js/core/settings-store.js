@@ -39,6 +39,7 @@ export const SETTINGS = [
   { key: 'particles', cat: 'performance', kind: 'toggle', def: true, label: 'Weather & particles' },
   { key: 'showFps', cat: 'performance', kind: 'toggle', def: false, label: 'Show FPS counter' },
   // Graphics
+  { key: 'webgpu', cat: 'graphics', kind: 'toggle', def: false, label: 'WebGPU', desc: 'Draws games with WebGPU, the newer and faster graphics system, instead of WebGL. Some games need it on (or off) to join.', needs: 'webgpu' },
   { key: 'exposure', cat: 'graphics', kind: 'range', def: 1, min: 0.5, max: 1.8, step: 0.05, label: 'Brightness', fmt: v => Math.round(v * 100) + '%' },
   { key: 'fov', cat: 'graphics', kind: 'range', def: 70, min: 55, max: 100, step: 1, label: 'Field of view', fmt: v => v + '°' },
   { key: 'toneMap', cat: 'graphics', kind: 'select', def: 'aces', label: 'Colour style', options: opt(['aces', 'Cinematic (ACES)'], ['agx', 'Natural (AgX)'], ['reinhard', 'Soft (Reinhard)']) },

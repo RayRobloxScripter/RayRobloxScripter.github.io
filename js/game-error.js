@@ -47,7 +47,7 @@
   // the game's code itself failed to download: find out which server failed, and how
   window.PLAYERR_CODE_FAILED = function () {
     if (shown) return;
-    var urls = ['/js/pages/play.js', 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'];
+    var urls = ['/js/pages/play.js', 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js'];
     var i = 0;
     var next = function () {
       if (i >= urls.length) return window.PLAYERR_FAIL({ kind: navigator.onLine === false ? 'net' : 'code', message: 'The game’s code didn’t load.' });

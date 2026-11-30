@@ -15,6 +15,7 @@ import { LightPool } from './lights.js';
 import { Physics } from './physics.js';
 import { buildPart, applyTransform, defaults } from './parts.js';
 import { resolveQuality } from './quality.js';
+import { NO_REFLECT, markNoReflect } from './gpu.js';
 
 export const BASES = {
   baseplate: 'Grass baseplate', island: 'Tropical island (open world)', alpine: 'Alpine valley (open world)',
@@ -33,8 +34,9 @@ export class World {
     const d = this.def, q = this.q;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 12000);
-    this.camera.layers.enable(2);
-    this.renderer = new Renderer(this.canvas, q);
+    this.camera.layers.enable(2); this.camera.layers.enable(NO_REFLECT);
+    this.renderer = await Renderer.create(this.canvas, q);
+    this.canvas = this.renderer.canvas;
     progress(0.1, 'Lighting the sky…');
     this.env = new Environment(this.scene, this.renderer, q, d.env);
     await frame();
@@ -83,13 +85,15 @@ export class World {
     this.renderer.isDay = () => this.env.elev > 8 && !this.under;
     progress(0.85, 'Polishing reflections…');
     await frame();
-    this.renderer.r.compile(this.scene, this.camera);
+    if (this.renderer.webgpu) await this.renderer.r.compileAsync(this.scene, this.camera).catch(e => console.warn('[Playerr] shader warm-up', e));
+    else this.renderer.r.compile(this.scene, this.camera);
     progress(1, 'Ready');
   }
   addPart(p) {
     const data = { ...defaults(p.shape || 'box'), ...p };
     this.reflCount ??= { n: 0 };
     const mesh = buildPart(data, { q: this.q, reflCount: this.reflCount, maxRefl: this.q.refl === 'high' ? 3 : 2 });
+    markNoReflect(mesh);
     this.scene.add(mesh);
     const entry = { data, mesh, collider: null, light: null };
     this.parts.set(data.id, entry);

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { simplex, fbm, ridged, smooth, lerp, clamp } from './noise.js';
 import { proc, photo } from './textures.js';
+import { GPU, valueNoise, ownShader } from './gpu.js';
 
 const TYPES = {
   island: { size: 1500, height: 95, water: 0, snow: 999 },
@@ -91,6 +92,7 @@ export class Terrain {
       uGTint: { value: new THREE.Color(desert ? '#e2b48a' : '#ffffff') }, uRTint: { value: new THREE.Color(desert ? '#c27a52' : this.type === 'alpine' ? '#a9a6a4' : '#b8aa98') },
     };
     m.userData.u = u;
+    if (GPU.webgpu) return terrainNodes(m, u);
     m.customProgramCacheKey = () => 'terrain';
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, u);
@@ -143,4 +145,35 @@ export class Terrain {
     for (const f of this.flats) if (Math.hypot(x - f.x, z - f.z) < f.r + 6) return null;
     return h;
   }
+}
+
+// WebGPU: the same splat shader as nodes (grass / sand / rock / snow by height and slope)
+function terrainNodes(m, u) {
+  const { texture, positionWorld: P, normalWorldGeometry: N, normalViewGeometry, vec3, vec4, pow, abs, mix, smoothstep, float, uniform, normalize, cameraViewMatrix, materialColor } = GPU.T;
+  const noise = valueNoise();
+  const water = uniform(u.uWater.value), snowH = uniform(u.uSnow.value), gt = uniform(u.uGTint.value), rt = uniform(u.uRTint.value);
+  const tw0 = pow(abs(N), vec3(4)), tw = tw0.div(tw0.x.add(tw0.y).add(tw0.z));
+  const slope = float(1).sub(N.y), h = P.y;
+  const nz = noise(P.xz.mul(0.05)).mul(0.6).add(noise(P.xz.mul(0.21)).mul(0.4));
+  const wSand = float(1).sub(smoothstep(water.add(1.4), water.add(3.6).add(nz.mul(2)), h));
+  const wRock = smoothstep(0.22, 0.42, slope.add(nz.sub(0.5).mul(0.12)));
+  const wSnow = smoothstep(snowH.sub(10), snowH.add(6), h.add(nz.mul(18))).mul(float(1).sub(smoothstep(0.45, 0.62, slope)));
+  const wet = float(1).sub(smoothstep(water.sub(0.4), water.add(0.9), h));
+  const rock3 = t => texture(t, P.zy.mul(0.06)).mul(tw.x).add(texture(t, P.xz.mul(0.06)).mul(tw.y)).add(texture(t, P.xy.mul(0.06)).mul(tw.z));
+  const guv = P.xz.mul(0.11);
+  const grass = texture(u.tG.value, guv).rgb.mul(0.6).add(texture(u.tG.value, guv.mul(0.21).add(0.3)).rgb.mul(0.4)).mul(gt).mul(mix(0.78, 1.12, nz));
+  const sand = texture(u.tS.value, P.xz.mul(0.09)).rgb.mul(mix(1, 0.62, wet));
+  const rock = rock3(u.tR.value).rgb.mul(rt).mul(1.25);
+  const snow = texture(u.tW.value, P.xz.mul(0.08)).rgb;
+  const col = mix(mix(mix(grass, sand, wSand), rock, wRock), snow, wSnow);
+  m.colorNode = materialColor.mul(vec4(col, 1));
+  m.roughnessNode = mix(mix(mix(0.93, 0.97, wRock), 0.5, wSnow), 0.35, wet.mul(wSand));
+  const n2 = (t, k) => texture(t, k).xyz.mul(2).sub(1);
+  const gn = n2(u.tGN.value, guv), sn = n2(u.tSN.value, P.xz.mul(0.09));
+  const rx = n2(u.tRN.value, P.zy.mul(0.06)), ry = n2(u.tRN.value, P.xz.mul(0.06)), rz = n2(u.tRN.value, P.xy.mul(0.06));
+  const rp = vec3(0, rx.y, rx.x).mul(tw.x).add(vec3(ry.x, 0, ry.y).mul(tw.y)).add(vec3(rz.x, rz.y, 0).mul(tw.z));
+  const fp = vec3(gn.x, 0, gn.y).mul(float(1).sub(wSand)).add(vec3(sn.x, 0, sn.y).mul(wSand));
+  const p = mix(fp.mul(0.7), rp.mul(1.4), wRock).mul(float(1).sub(wSnow.mul(0.7)));
+  m.normalNode = normalize(normalViewGeometry.add(cameraViewMatrix.mul(vec4(p, 0)).xyz));
+  return ownShader(m);
 }

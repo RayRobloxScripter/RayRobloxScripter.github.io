@@ -16,6 +16,7 @@ export class Editor extends EventTarget {
   }
   async init(progress) {
     await this.world.init(progress);
+    this.canvas = this.world.canvas;               // replaced if WebGPU failed and we fell back to WebGL
     const w = this.world, cam = w.camera;
     const sp = w.spawnPoint();
     cam.position.set(sp.x + 22, sp.y + 16, sp.z + 26);
@@ -26,11 +27,12 @@ export class Editor extends EventTarget {
     this.gizmo.addEventListener('dragging-changed', e => { this.orbit.enabled = !e.value; if (e.value) { this.snapshot(); this.folderDragStart(); } else this.commitGizmo(); });
     this.gizmo.addEventListener('objectChange', () => this.folderDragMove());
     this.pivot = new THREE.Object3D(); w.scene.add(this.pivot);
-    w.scene.add(this.gizmo);
+    w.scene.add(this.gizmo.getHelper ? this.gizmo.getHelper() : this.gizmo);     // three r169+: the gizmo is drawn by its helper
     this.applySnap(); S.onChange(() => this.applySnap());
     if (S.get('grid')) { this.grid = new THREE.GridHelper(512, 128, 0x4f8cff, 0x3a4150); this.grid.material.opacity = 0.25; this.grid.material.transparent = true; this.grid.position.y = 0.02; w.scene.add(this.grid); }
     // click to select
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    ray.layers.enable(3);                       // glass parts sit on layer 3 with WebGPU (see gpu.js)
     let down = null;
     this.canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
     this.canvas.addEventListener('pointerup', e => {

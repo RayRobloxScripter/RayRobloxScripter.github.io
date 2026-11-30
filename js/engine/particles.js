@@ -1,6 +1,7 @@
 // Weather: rain streaks, snowflakes and night-time fireflies that follow the camera.
 import * as THREE from 'three';
 import { rng } from './noise.js';
+import { makePoints } from './gpu.js';
 
 export class Weather {
   constructor(scene, kind, q) {
@@ -11,18 +12,18 @@ export class Weather {
       const n = q.preset === 'low' ? 2500 : q.preset === 'ultra' ? 12000 : 7000;
       const pos = new Float32Array(n * 6); this.seeds = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) this.seeds.set([R() * box.x, R() * box.y, R() * box.z], i * 3);
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.geo = g;
       this.obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xaabbd0, transparent: true, opacity: 0.32, depthWrite: false }));
       this.n = n;
     } else if (kind === 'snow' || kind === 'fireflies') {
       const n = kind === 'snow' ? (q.preset === 'low' ? 1500 : 5000) : 260;
       const pos = new Float32Array(n * 3); this.seeds = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) this.seeds.set([R() * box.x, R() * box.y, R() * box.z], i * 3);
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.geo = g;
       const c = document.createElement('canvas'); c.width = c.height = 32;
       const x = c.getContext('2d'), grd = x.createRadialGradient(16, 16, 0, 16, 16, 16);
       grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = grd; x.fillRect(0, 0, 32, 32);
-      this.obj = new THREE.Points(g, new THREE.PointsMaterial({
+      this.obj = makePoints(g, new THREE.PointsMaterial({
         map: new THREE.CanvasTexture(c), size: kind === 'snow' ? 0.12 : 0.16, transparent: true, depthWrite: false,
         color: kind === 'snow' ? 0xffffff : 0xffe27a, blending: kind === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
       }));
@@ -32,7 +33,7 @@ export class Weather {
   }
   update(t, cam) {
     if (!this.obj) return;
-    const p = this.obj.geometry.attributes.position.array, s = this.seeds, b = this.box, wrap = (v, m) => ((v % m) + m) % m;
+    const p = this.geo.attributes.position.array, s = this.seeds, b = this.box, wrap = (v, m) => ((v % m) + m) % m;
     const ox = cam.x - b.x / 2, oy = cam.y - b.y / 2, oz = cam.z - b.z / 2;
     if (this.kind === 'rain') {
       for (let i = 0; i < this.n; i++) {
@@ -49,6 +50,6 @@ export class Weather {
       }
       if (this.kind === 'fireflies') this.obj.material.opacity = 0.6 + Math.sin(t * 3) * 0.3;
     }
-    this.obj.geometry.attributes.position.needsUpdate = true;
+    this.geo.attributes.position.needsUpdate = true;
   }
 }

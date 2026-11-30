@@ -2,6 +2,7 @@
 // Unlike a plain mirror, the reflection is blended into the floor's own material with a Fresnel term and
 // blurred by its roughness, so rough asphalt gives a soft sheen and polished stone a crisp image.
 import * as THREE from 'three';
+import { GPU, copyNodes, makeReflector, ownShader } from './gpu.js';
 
 let REFLECTING = false;
 export const reflecting = () => REFLECTING;
@@ -32,6 +33,7 @@ export class ReflectiveFloor extends THREE.Mesh {
     super(geometry, mat);
     this.isReflectiveFloor = true;
     this.resolution = resolution; this.clipBias = clipBias;
+    if (GPU.webgpu) { this.gpuReflector(material, mat, { resolution, strength, base }); return; }
     this.rt = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, samples: 0 });
     this.virtualCamera = new THREE.PerspectiveCamera();
     this.textureMatrix = new THREE.Matrix4();
@@ -62,8 +64,29 @@ export class ReflectiveFloor extends THREE.Mesh {
     this.receiveShadow = true;
     FLOORS.add(this);
   }
+  // WebGPU: a reflector node renders the mirrored view; it's blended into the lit floor with the same
+  // Fresnel and roughness rules as the WebGL shader below.
+  gpuReflector(src, mat, { resolution, strength, base }) {
+    copyNodes(src, mat);
+    const { reflector, vec4, vec3, mix, clamp, dot, normalize, pow, float, output, roughness, metalness, diffuseColor, normalView, positionView, uniform } = GPU.T;
+    const refl = makeReflector({ resolutionScale: resolution, bounces: false });
+    const rr = clamp(roughness, 0, 1);
+    const uv0 = refl.uvNode.add(normalView.xy.mul(0.035).mul(rr.add(0.3)));
+    // blur by roughness: the same 5 taps as the WebGL shader
+    let sum = null;
+    for (const o of OFFS) { const s = refl.sample(uv0.add(GPU.T.vec2(o.x, o.y).mul(rr).mul(0.018))).rgb; sum = sum ? sum.add(s) : s; }
+    const reflCol = sum.mul(0.2);
+    this.add(refl.target);
+    const ndv = clamp(dot(normalView, normalize(positionView.negate())), 0, 1);
+    const b = uniform(base), fres = b.add(float(1).sub(b).mul(pow(float(1).sub(ndv), 5)));
+    const k = clamp(fres.mul(strength * 0.75).mul(float(1).sub(rr.mul(0.8))), 0, 1);     // a touch weaker: no SSR-style fade here
+    mat.outputNode = vec4(mix(output.rgb, reflCol.mul(mix(vec3(1), diffuseColor.rgb, metalness)), k), output.a);
+    ownShader(mat);
+    this.receiveShadow = true;
+    this.gpuRefl = refl;
+  }
   update(renderer, scene, camera) {
-    if (REFLECTING) return;
+    if (REFLECTING || this.gpuRefl) return;
     const rp = new THREE.Vector3().setFromMatrixPosition(this.matrixWorld), cp = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
     const rot = new THREE.Matrix4().extractRotation(this.matrixWorld), n = new THREE.Vector3(0, 0, 1).applyMatrix4(rot);
     const view = new THREE.Vector3().subVectors(rp, cp);
@@ -95,5 +118,5 @@ export class ReflectiveFloor extends THREE.Mesh {
     if (camera.viewport !== undefined) renderer.state.viewport(camera.viewport);
     REFLECTING = false; this.visible = true;
   }
-  dispose() { FLOORS.delete(this); this.rt.dispose(); this.material.dispose(); }
+  dispose() { FLOORS.delete(this); this.rt?.dispose(); this.gpuRefl?.dispose?.(); this.material.dispose(); }
 }

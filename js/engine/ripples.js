@@ -2,12 +2,13 @@
 // outwards and dies away. The waves bend the water's normals, so they distort the reflections and the
 // refraction and catch the sunlight — the water itself moves, rather than shapes being drawn on top.
 import * as THREE from 'three';
+import { GPU, sharedUniform, ownShader } from './gpu.js';
 
 const N = 20, RAIN = 16;
 export const RIPPLES = {
   uRip: { value: Array.from({ length: N }, () => new THREE.Vector4(0, 0, -999, 0)) },     // x, z, start time, strength
   uRain: { value: Array.from({ length: RAIN }, () => new THREE.Vector3(0, 0, -999)) },    // x, z, start time
-  uRipTime: { value: 0 },
+  uRipTime: sharedUniform(0),
 };
 let next = 0, rainNext = 0;
 export function addRipple(x, z, strength = 1) {
@@ -64,6 +65,12 @@ export function rippleWater(material, strength = 0.5) {
 // Any standard / physical material (low-quality ocean, pools, fountains): same ripples, bending its
 // normal so reflections and the glass-like refraction ripple too.
 export function rippleStandard(material, strength = 0.35) {
+  if (GPU.webgpu) {
+    const { normalize, vec4, cameraViewMatrix, materialNormal, positionWorld } = GPU.T;
+    const rs = rippleSlopeNode()(positionWorld.xz);
+    material.normalNode = normalize(materialNormal.add(cameraViewMatrix.mul(vec4(rs.x.negate(), 0, rs.y.negate(), 0)).xyz.mul(strength)));
+    return ownShader(material);
+  }
   const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey?.bind(material);
   material.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|ripple';
   material.onBeforeCompile = (sh, r) => {
@@ -77,4 +84,33 @@ export function rippleStandard(material, strength = 0.35) {
   };
   material.needsUpdate = true;
   return material;
+}
+
+// WebGPU: rippleSlope() as a node function (same maths as RIPPLE_GLSL)
+let slopeFn = null;
+export function rippleSlopeNode() {
+  if (slopeFn) return slopeFn;
+  const { Fn, vec2, float, uniformArray, Loop, If, Continue, length, exp, sin } = GPU.T;
+  const rip = uniformArray(RIPPLES.uRip.value, 'vec4'), rain = uniformArray(RIPPLES.uRain.value, 'vec3'), now = RIPPLES.uRipTime.node();
+  slopeFn = Fn(([p]) => {
+    const g = vec2(0).toVar();
+    Loop(N, ({ i }) => {
+      const r = rip.element(i), t = now.sub(r.z);
+      If(t.lessThan(0).or(t.greaterThan(5)), () => { Continue(); });
+      const dv = p.sub(r.xy), d = length(dv).add(1e-4);
+      const front = t.mul(2.6), width = t.mul(0.9).add(0.35), dd = d.sub(front);
+      const env = r.w.mul(exp(t.mul(-0.9))).mul(exp(dd.mul(dd).negate().div(width))).div(d.mul(0.35).add(1));
+      const k = float(6).div(t.mul(0.35).add(1));
+      g.addAssign(dv.div(d).mul(sin(dd.mul(k))).mul(k).mul(env));
+    });
+    Loop(RAIN, ({ i }) => {
+      const r = rain.element(i), t = now.sub(r.z);
+      If(t.lessThan(0).or(t.greaterThan(1.2)), () => { Continue(); });
+      const dv = p.sub(r.xy), d = length(dv).add(1e-4), dd = d.sub(t.mul(0.9));
+      const env = exp(t.mul(-3)).mul(0.12).mul(exp(dd.mul(dd).negate().div(0.012)));
+      g.addAssign(dv.div(d).mul(sin(dd.mul(40))).mul(40).mul(env));
+    });
+    return g;
+  });
+  return slopeFn;
 }

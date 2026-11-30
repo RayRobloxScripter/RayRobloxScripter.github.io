@@ -1,6 +1,7 @@
 // Water effects: splash spray and foam when something hits the water. The ripples themselves are real waves
 // in the water surface (ripples.js) — the splash, swimming wake, wading steps and raindrops all start them.
 import * as THREE from 'three';
+import { makePoints } from './gpu.js';
 import { addRipple, addRaindrop } from './ripples.js';
 
 const MAX_DROPS = 900;
@@ -29,7 +30,8 @@ export class Splashes {
     this.pos = new Float32Array(MAX_DROPS * 3); this.vel = new Float32Array(MAX_DROPS * 3);
     this.life = new Float32Array(MAX_DROPS); this.floor = new Float32Array(MAX_DROPS); this.next = 0;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ map: dropSprite(), size: 0.22, transparent: true, depthWrite: false, color: 0xe6f6ff, opacity: 0.9 }));
+    this.geo = g;
+    this.points = makePoints(g, new THREE.PointsMaterial({ map: dropSprite(), size: 0.22, transparent: true, depthWrite: false, color: 0xe6f6ff, opacity: 0.9 }));
     this.points.frustumCulled = false; this.points.layers.set(2);
     for (let i = 0; i < MAX_DROPS; i++) this.pos[i * 3 + 1] = -9999;
     scene.add(this.points);
@@ -86,7 +88,7 @@ export class Splashes {
         this.life[i] = 0; p[i * 3 + 1] = -9999;
       }
     }
-    this.points.geometry.attributes.position.needsUpdate = true;
+    this.geo.attributes.position.needsUpdate = true;
     for (const f of this.foams) {
       if (!f.m.visible) continue;
       f.age += dt; const k = f.age / f.life;

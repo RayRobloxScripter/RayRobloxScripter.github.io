@@ -43,7 +43,7 @@ function loadTemplate() {
     // a soft contact shadow under the car (baked)
     const ao = new THREE.TextureLoader().load(asset('models/cars/sportscar_ao.png'));
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.655 * 4, 1.3 * 4).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: ao, blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ map: ao, blending: THREE.MultiplyBlending, premultipliedAlpha: true, toneMapped: false, transparent: true, depthWrite: false }));
     shadow.position.y = 0.01; shadow.renderOrder = 2; shadow.name = 'aoShadow';
     model.add(shadow);
     res(model);

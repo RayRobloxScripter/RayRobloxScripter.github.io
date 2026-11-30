@@ -10,6 +10,7 @@ import { getRoom, getRoomData, addVisit } from '../core/rooms.js';
 import { relation, sendRequest, accept } from '../core/friends.js';
 import { premade, thumbFor } from '../worlds/index.js';
 import { World } from '../engine/world.js';
+import { graphicsNeed, graphicsProblem } from '../engine/gpu.js';
 import { FollowCamera } from '../engine/camera.js';
 import { Input } from '../engine/input.js';
 import { TouchControls } from '../engine/touch.js';
@@ -66,9 +67,13 @@ async function main() {
   if (src.thumb) $('#loading').style.backgroundImage = `url("${src.thumb}")`; else if (src.gradient) $('#loading').style.background = src.gradient;
   const avatar = S.myAvatar();
   const charLoad = preload(avatar.m).catch(e => console.warn('[Playerr] character load', e));
-  const canvas = $('#view');
+  // the room may need WebGL or WebGPU (World → "Players need"; Both unless the creator changed it)
+  const need = graphicsNeed(src.def), gp = await graphicsProblem(need);
+  if (gp) return graphicsFail(gp, src.back);
+  let canvas = $('#view');
   const world = new World(canvas, src.def, { mode: 'play' });
-  try { await world.init(progress); } catch (e) { return fail(Object.assign(new Error('This device couldn’t start the 3D world: ' + e.message), { status: e.status })); }
+  try { await world.init(progress); canvas = world.canvas; } catch (e) { return fail(Object.assign(new Error('This device couldn’t start the 3D world: ' + e.message), { status: e.status })); }
+  if (need === 'webgpu' && !world.renderer.webgpu) return graphicsFail({ title: 'WebGPU didn’t start', text: 'This game only runs with WebGPU, but it couldn’t start on this device. Try restarting your browser or updating it.' }, src.back);
   progress(0.92, 'Waking up your character…');
   await charLoad;
   const audio = new Audio();
@@ -321,6 +326,11 @@ async function main() {
 }
 
 // "Something's not right here" (js/game-error.js): the error and what it means
+function graphicsFail({ title, text }, back) {
+  console.warn('[Playerr] can’t join:', title);
+  const l = $('#loading');
+  l.innerHTML = `<div class="load-card"><div class="gate-icon">🖥️</div><h1>${esc(title)}</h1><p>${esc(text)}</p><div class="row" style="gap:.5rem;justify-content:center"><a class="btn primary" href="/settings.html#graphics">Open Graphics settings</a><a class="btn ghost" href="${esc(back || '/index.html')}">Back</a></div></div>`;
+}
 function fail(err) {
   const e = typeof err === 'string' ? { message: err } : err || {};
   const message = e.message || String(err);

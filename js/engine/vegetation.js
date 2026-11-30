@@ -6,10 +6,12 @@ import { rng, hashStr } from './noise.js';
 import { proc, leafCard } from './textures.js';
 import { triplanar } from './triplanar.js';
 import { getMaterial } from './materials.js';
+import { GPU, sharedUniform, ownShader } from './gpu.js';
 
-const WIND = { value: 0 };
+const WIND = sharedUniform(0);
 export const windUniform = WIND;
-function windPatch(mat, amount, key) {
+function windPatch(mat, amount, key, fade = null) {
+  if (GPU.webgpu) return windNodes(mat, amount, key, fade);
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = WIND;
@@ -27,6 +29,26 @@ function windPatch(mat, amount, key) {
       'float faceDirection = 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
   };
   return mat;
+}
+
+// WebGPU: wind sway (and the grass fade-out) as nodes. Runs after instancing, so the sway is in world
+// directions; each tree/blade gets its own phase from where it stands.
+function windNodes(mat, amount, key, fade) {
+  const { positionLocal, positionGeometry, sin, vec3, max, float, smoothstep, distance, cameraPosition, instanceIndex, normalViewGeometry } = GPU.T;
+  const t = WIND.node(), hh = max(positionGeometry.y, 0);
+  const grass = key === 'grass';
+  // grass blades are tiny, so their own position is a fine phase; trees use their instance number
+  const ph = grass ? positionLocal.x.mul(0.31).add(positionLocal.z.mul(0.23)) : float(instanceIndex).mul(1.37);
+  const w = sin(t.mul(1.7).add(ph)).mul(0.6).add(sin(t.mul(3.3).add(ph.mul(3.6)).add(positionGeometry.x.mul(2))).mul(0.25));
+  const sc = 1;
+  let p = positionLocal.add(vec3(w.mul(hh).mul(hh).mul(amount * sc), 0, w.mul(hh).mul(hh).mul(amount * 0.6 * sc)));
+  if (fade) {
+    const d = distance(positionLocal.xz, cameraPosition.xz), f = GPU.T.uniform(fade.value);
+    p = p.sub(vec3(0, hh.mul(0.6).mul(smoothstep(f.mul(0.62), f, d)), 0));     // far blades sink into the ground
+  }
+  mat.positionNode = p;
+  mat.normalNode = normalViewGeometry;              // light both faces of thin cards the same way
+  return ownShader(mat);
 }
 
 /* ---------------- Grass ---------------- */
@@ -50,10 +72,10 @@ export class Grass {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 });
-    windPatch(mat, 0.32, 'grass');
     const fade = { value: radius };
+    windPatch(mat, 0.32, 'grass', fade);
     const inner = mat.onBeforeCompile;
-    mat.onBeforeCompile = sh => {
+    if (!GPU.webgpu) mat.onBeforeCompile = sh => {
       inner(sh); sh.uniforms.uFade = fade;
       sh.vertexShader = sh.vertexShader.replace('uniform float uTime;', 'uniform float uTime; uniform float uFade;')
         .replace('#include <project_vertex>', `{ vec4 wp = modelMatrix * instanceMatrix * vec4(0.0,0.0,0.0,1.0);
@@ -157,6 +179,8 @@ export class Forest {
     const woodMat = triplanar(new THREE.MeshStandardMaterial({ color: '#b9a48f', roughness: 1 }), { map: bark.map, normalMap: bark.normalMap, scale: 0.9, normalScale: 1.4 });
     const leafMat = kind => {
       const m = new THREE.MeshStandardMaterial({ map: leafCard(kind), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.78, color: kind === 'pine' ? '#d8e6d0' : '#ffffff' });
+      // WebGPU shadows don't read the colour map, so give them the leaf cut-out explicitly
+      if (GPU.webgpu) m.castShadowNode = GPU.T.vec4(0, 0, 0, GPU.T.texture(m.map).a);
       return windPatch(m, kind === 'pine' ? 0.0016 : 0.004, 'leaf-' + kind);
     };
     const depth = kind => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafCard(kind), alphaTest: 0.42, side: THREE.DoubleSide });
@@ -175,7 +199,7 @@ export class Forest {
         if (!mine.length) return;
         const mk = (g, mat, depthMat) => {
           const im = new THREE.InstancedMesh(g, mat, mine.length);
-          im.castShadow = shadows; im.receiveShadow = true; if (depthMat) im.customDepthMaterial = depthMat;
+          im.castShadow = shadows; im.receiveShadow = true; if (depthMat && !GPU.webgpu) im.customDepthMaterial = depthMat;
           return im;
         };
         const wood = mk(geo.wood, woodMat), leaves = mk(geo.leaves, leafMat(kind), depth(kind));
