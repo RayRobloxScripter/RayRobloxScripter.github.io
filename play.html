@@ -23,7 +23,10 @@
       <button class="hbtn" id="menuBtn" aria-label="Menu">☰</button>
       <button class="hbtn" id="chatBtn" aria-label="Chat">💬</button>
       <button class="hbtn" id="emoteBtn" aria-label="Emotes (G)" title="Emotes (G)">💃</button>
+      <button class="hbtn hide" id="specBtn" aria-label="Spectate" title="Spectate: watch other players">👁</button>
     </div>
+    <div class="gui-layer" id="gui"></div>
+    <div class="spec-bar hide" id="specBar"><button class="hbtn" id="specPrev" aria-label="Previous player">◀</button><div class="spec-who">👁 Watching <b id="specName"></b></div><button class="hbtn" id="specNext" aria-label="Next player">▶</button><button class="btn sm ghost" id="specStop">Stop</button></div>
     <div class="fps hide" id="fps"></div>
     <div class="chatbox" id="chatbox">
       <div class="chat-log" id="chatLog" aria-live="polite"></div>

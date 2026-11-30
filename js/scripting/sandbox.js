@@ -20,7 +20,7 @@ export class ScriptHost {
     const parts = [...this.world.parts.values()].filter(p => !p.data.locked).map(({ data: d }) => ({ id: d.id, name: d.name, shape: d.shape, pos: d.pos, rot: d.rot, size: d.size, color: d.color, material: d.material, anchored: d.anchored, collide: d.collide, transparency: d.transparency }));
     const net = this.h.net;
     this.worker.postMessage({ t: 'init', code, parts, player: { name: this.h.playerName || 'Player' },
-      me: net?.me, roster: net?.roster(this.myPos()), host: net ? net.isHost() : true, server: net?.server(), shared: net?.sharedNow?.() || {} });
+      me: net?.me, roster: net?.roster(this.myPos()), host: net ? net.isHost() : true, server: net?.server(), shared: net?.sharedNow?.() || {}, gui: this.h.gui ? [...this.h.gui.items.values()] : [] });
     this.pong = performance.now();
     this.tickTimer = setInterval(() => this.tick(), 100);
     this.h.log?.('info', 'Script started');
@@ -38,7 +38,7 @@ export class ScriptHost {
     }
     const net = this.h.net;
     const roster = net?.roster(this.myPos());
-    this.post({ t: 'tick', pos: this.myPos(), health: this.h.player?.health ?? 100, roster, host: net ? net.isHost() : true, server: net?.server(), npcs: this.h.npcs?.report(roster) });
+    this.post({ t: 'tick', pos: this.myPos(), health: this.h.player?.health ?? 100, roster, host: net ? net.isHost() : true, server: net?.server(), npcs: this.h.npcs?.report(roster), tools: this.h.tools ? { list: this.h.tools.list.map(x => ({ ...x })), equipped: this.h.tools.current?.name || null } : null, spec: this.h.spectate?.target || null });
   }
   myPos() { const p = this.h.player?.body.pos; return p ? [p.x, p.y, p.z] : [0, 0, 0]; }
   // from the server (other players)
@@ -49,6 +49,10 @@ export class ScriptHost {
   key(code) { const k = code.replace(/^Key/, '').replace(/^Digit/, ''); this.post({ t: 'key', key: k }); }
   playerJoined(name, id) { this.post({ t: 'join', name, id }); }
   chatted(name, text) { this.post({ t: 'chat', name, text }); }
+  guiClicked(name) { this.post({ t: 'guiClick', name }); }
+  toolUsed(tool, hit, list) { this.post({ t: 'toolUse', tool: { ...tool }, hit, list }); }
+  wasHit(info) { this.post({ t: 'hit', info }); }
+  emoted(id) { this.post({ t: 'emoted', id }); }
   handle(m) {
     const W = this.world, P = this.h.player;
     switch (m.t) {
@@ -79,7 +83,22 @@ export class ScriptHost {
         else if (m.op === 'damage') P.damage(m.v);
         else if (m.op === 'heal') P.health = Math.min(100, P.health + (m.v || 0));
         else if (m.op === 'checkpoint' && m.v) P.checkpoint = new THREE.Vector3(m.v[0], m.v[1] + 1.5, m.v[2]);
+        else if (m.op === 'emote') { if (m.v) P.character.emote(m.v); else P.character.stopEmote(); }
         break;
+      case 'gui': {
+        const G = this.h.gui; if (!G) break;
+        if (m.op === 'set') G.set(m.name, m.props || {});
+        else if (m.op === 'create') G.add({ ...(m.props || {}), name: m.name });
+        else if (m.op === 'remove') G.remove(m.name);
+        break;
+      }
+      case 'tools': {
+        const T = this.h.tools; if (!T) break;
+        if (m.op === 'give') T.give(m.v); else if (m.op === 'take') T.take(m.v); else if (m.op === 'clear') T.clear();
+        else if (m.op === 'equip') T.equipNamed(m.v); else if (m.op === 'pvp') T.pvp = !!m.v;
+        break;
+      }
+      case 'spectate': this.h.spectate?.[m.op]?.(m.v); break;
       case 'shared': this.h.net?.setState(m.k, m.v); break;
       case 'npc': this.h.npcs?.handle(m); break;
       case 'data':
@@ -156,6 +175,23 @@ NPCs (the host moves them; everyone sees them):
   m.moveTo(x, y, z) · await m.walkTo(x, y, z) (→ true when it arrives, false if stuck) · m.stop() · m.setSpeed(10) · m.teleport(x, y, z)
   m.position · m.sees (ids of players it can see) · m.canSee(player) · m.distanceTo(player)
   game.showNametags(false)   // hide other players' name tags on your screen (e.g. for the seeker)
+Screen UI (lay it out in Studio → UI, then find it here by its Name):
+  const shop = game.ui.get('ShopButton'); shop.onClick(() => { … }) · shop.setText('Shop (3)') · shop.hide() · shop.show()
+  game.ui.get('HealthBar').setValue(0.5)        // bars go from 0 to 1
+  el.set({ text, x, y, w, h, bg: '#ff0000', color: '#ffffff', size: 24, radius: 12, visible: true })   // x y w h are % of the screen
+  game.ui.create({ name: 'Timer', type: 'label', text: '3:00', x: 45, y: 2, w: 10, h: 6 })   // types: button label panel bar icon
+Tools (the hotbar: 1–9 to equip, click / Use to use). Starter tools can also be set in Studio → UI:
+  game.tools.give('sword') · give('flashlight') · give('blaster', { damage: 10 }) · give({ name: 'Wand', icon: '🪄', color: '#a020f0', damage: 5, range: 4 })
+  game.tools.take('Sword') · game.tools.clear() · game.tools.equip('Sword') · game.tools.has('Sword') · game.tools.list() · game.tools.equipped
+  game.onToolUse((tool, hit) => { if (hit?.npc) hit.npc.teleport(0, -50, 0); if (hit?.part) hit.part.destroy() })   // hit: { player, npc, part, position } or null
+  game.onHit(({ by, tool, damage }) => …)   // another player's tool hit you (you lose the damage automatically)
+  game.tools.pvp(false)                      // tools can't hurt other players (still calls onToolUse)
+Emotes:
+  game.player.emote('wave') · game.player.stopEmote() · game.onEmote(id => …) · npc.emote('dance')
+  emotes: dance nod shake sad sneak wave point clap cheer salute shrug flex dab (scripts can use every one, even the paid ones)
+Spectating:
+  game.spectate(player)        // watch someone (or game.spectate() for anyone); arrows / ◀ ▶ switch, Stop to return
+  game.stopSpectating() · game.player.spectating (id or null) · game.allowSpectate(false) hides the 👁 button
 Server (who can join):
   game.server.lock() / unlock()        // lock when a round starts: no one new can join (people who drop can reconnect)
   game.server.allowReconnect(false)   // …and nobody can reconnect either · game.server.closed() does both

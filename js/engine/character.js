@@ -29,7 +29,32 @@ export const EMOTES = [
   { id: 'shake', label: 'Shake head', icon: '🙅', src: 'xbot', clip: 'headShake', additive: true },
   { id: 'sad', label: 'Sad', icon: '😢', src: 'xbot', clip: 'sad_pose', additive: true, pose: true },
   { id: 'sneak', label: 'Sneak', icon: '🥷', src: 'xbot', clip: 'sneak_pose', additive: true, pose: true },
+  // made in code (see poseClip): arm poses on top of standing idle. `price` = sold in the Shop for coins.
+  { id: 'wave', label: 'Wave', icon: '👋', gen: 'wave' },
+  { id: 'point', label: 'Point', icon: '👉', gen: 'point' },
+  { id: 'clap', label: 'Clap', icon: '👏', gen: 'clap' },
+  { id: 'cheer', label: 'Cheer', icon: '🙌', gen: 'cheer', price: 150 },
+  { id: 'salute', label: 'Salute', icon: '🫡', gen: 'salute', price: 100 },
+  { id: 'shrug', label: 'Shrug', icon: '🤷', gen: 'shrug', price: 100 },
+  { id: 'flex', label: 'Flex', icon: '💪', gen: 'flex', price: 200 },
+  { id: 'dab', label: 'Dab', icon: '😎', gen: 'dab', price: 250 },
 ];
+// emotes everyone has, and the paid ones (owned = ownedAvatars/<pid>/emote_<id>, bought in the Shop)
+export const FREE_EMOTES = EMOTES.filter(e => !e.price).map(e => e.id);
+export const emoteItem = id => 'emote_' + id;
+// Arm poses for the code-made emotes. Each returns where the upper arm and forearm point, as
+// [right, up, forward] in the character's own frame, for side = 1 (right arm) or -1 (left arm; "right" is mirrored).
+const DOWN = [0.18, -1, 0.05];
+const POSES = {
+  wave: { dur: 1.2, arms: (t, side) => side > 0 ? [[0.6, 0.8, 0.1], [0.4 * Math.sin(t * Math.PI * 2 / 0.6), 1, 0.15]] : [DOWN, DOWN] },
+  point: { dur: 1, arms: (t, side) => side > 0 ? [[0.1, 0.15, 1], [0.05, 0.12, 1]] : [DOWN, DOWN] },
+  clap: { dur: 0.5, arms: t => { const k = (Math.sin(t * Math.PI * 2 / 0.5) + 1) / 2; return [[0.25, -0.35, 0.9], [0.55 - 0.75 * k, 0.25, 0.8]]; } },
+  cheer: { dur: 0.8, arms: t => { const k = Math.sin(t * Math.PI * 2 / 0.8); return [[0.35, 0.8 + 0.25 * k, 0.05], [0.12, 1, 0.08]]; } },
+  salute: { dur: 1, arms: (t, side) => side > 0 ? [[0.75, 0.15, 0.55], [-0.75, 0.55, 0.15]] : [DOWN, DOWN] },
+  shrug: { dur: 1.6, arms: t => { const k = Math.min(1, Math.sin(Math.min(1, t / 0.8) * Math.PI / 2)); return [[0.35, -0.9, 0.15], [0.3 + 0.35 * k, 0.05 + 0.25 * k, 0.8]]; } },
+  flex: { dur: 1, arms: t => { const k = Math.sin(t * Math.PI * 2); return [[1, 0.05, 0], [0.15 + 0.1 * k, 1, 0.25]]; } },
+  dab: { dur: 1, arms: (t, side) => side > 0 ? [[0.8, 0.55, 0.2], [0.8, 0.6, 0.15]] : [[-0.6, 0.45, 0.6], [-0.7, 0.5, -0.1]] },
+};
 const loader = new GLTFLoader();
 loader.setDRACOLoader(new DRACOLoader().setDecoderPath('/assets/draco/'));   // the goblin is Draco-compressed
 const bases = {};
@@ -70,7 +95,7 @@ function skeletonInfo(scene) {
   const bones = [];
   scene.traverse(o => { if (o.isBone) bones.push(o); });
   const info = new Map();
-  for (const b of bones) info.set(boneKey(b.name), { bone: b, real: b.name, parent: b.parent?.isBone ? boneKey(b.parent.name) : null, rest: b.quaternion.clone(), outer: b.parent?.isBone ? null : b.parent.getWorldQuaternion(new THREE.Quaternion()) });
+  for (const b of bones) info.set(boneKey(b.name), { bone: b, real: b.name, parent: b.parent?.isBone ? boneKey(b.parent.name) : null, rest: b.quaternion.clone(), pos: b.getWorldPosition(new THREE.Vector3()), outer: b.parent?.isBone ? null : b.parent.getWorldQuaternion(new THREE.Quaternion()) });
   // which way the model faces: its left hip is on its left
   const L = findBone(scene, 'LeftUpLeg'), R = findBone(scene, 'RightUpLeg');
   const side = L && R ? L.getWorldPosition(new THREE.Vector3()).sub(R.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(1, 0, 0);
@@ -128,6 +153,41 @@ async function clipsFor(model, targetGltf) {
   fitted.set(model, job);
   return job;
 }
+// A code-made emote: the character's own idle, with the arms posed (and moving) on top.
+// Works on every rig: the poses are directions in the character's frame, turned into bone rotations here.
+function poseClip(e, g, idle, fps = 30) {
+  const P = POSES[e.gen], sk = skOf(g), info = sk.info;
+  const U = new THREE.Vector3(0, 1, 0), F = sk.forward.clone(), L = new THREE.Vector3().crossVectors(U, F).normalize();
+  const dirOf = ([r, u, f], side) => new THREE.Vector3().addScaledVector(L, -r * side).addScaledVector(U, u).addScaledVector(F, f).normalize();
+  const restW = worlds(sk, n => info.get(n).rest);
+  const chain = [];        // [upper arm, forearm] for each side, with the rest-pose direction each one points
+  for (const [side, pre] of [[1, 'Right'], [-1, 'Left']]) {
+    const a = pre + 'Arm', f = pre + 'ForeArm', h = pre + 'Hand';
+    if (!info.has(a) || !info.has(f) || !info.has(h)) continue;
+    chain.push({ side, bone: a, i: 0, rest: info.get(f).pos.clone().sub(info.get(a).pos).normalize() });
+    chain.push({ side, bone: f, i: 1, rest: info.get(h).pos.clone().sub(info.get(f).pos).normalize() });
+  }
+  const driven = new Map(chain.map(c => [c.bone, c]));
+  const interp = new Map();
+  for (const t of idle?.tracks || []) if (t.name.endsWith('.quaternion')) interp.set(boneKey(t.name.split('.')[0]), t.createInterpolant());
+  const frames = Math.round(P.dur * fps) + 1, times = new Float32Array(frames), vals = new Map(sk.bones.map(n => [n, new Float32Array(frames * 4)]));
+  for (let fr = 0; fr < frames; fr++) {
+    const t = fr / fps; times[fr] = t;
+    const it = idle ? t % idle.duration : 0, w = new Map(), arms = { 1: P.arms(t, 1), '-1': P.arms(t, -1) };
+    for (const n of sk.bones) {
+      const i = info.get(n), parentW = i.parent ? w.get(i.parent) : i.outer, d = driven.get(n);
+      let local;
+      if (d) {
+        const want = dirOf(arms[d.side][d.i], d.side);
+        const world = new THREE.Quaternion().setFromUnitVectors(d.rest, want).multiply(restW.get(n));
+        local = parentW.clone().invert().multiply(world).normalize();
+      } else { const ip = interp.get(n); local = ip ? new THREE.Quaternion().fromArray(ip.evaluate(it)) : i.rest.clone(); }
+      w.set(n, parentW.clone().multiply(local));
+      local.toArray(vals.get(n), fr * 4);
+    }
+  }
+  return new THREE.AnimationClip(e.id, P.dur, sk.bones.map(n => new THREE.QuaternionKeyframeTrack(THREE.PropertyBinding.sanitizeNodeName(info.get(n).real) + '.quaternion', times, vals.get(n))));
+}
 // emote clip for a character (downloads the source model the first time it's needed)
 const emoteClips = new Map();
 function emoteClip(id, model) {
@@ -135,6 +195,7 @@ function emoteClip(id, model) {
   if (emoteClips.has(key)) return emoteClips.get(key);
   const e = EMOTES.find(x => x.id === id);
   const job = (async () => {
+    if (e.gen) { const g = await base(model), clips = await clipsFor(AVATARS[model] ? model : 'soldier', g); return poseClip(e, g, clips.idle); }
     const [srcG, dstG] = await Promise.all([base(e.src), base(model)]);
     const raw = srcG.animations.find(a => a.name === e.clip);
     if (!raw) return null;

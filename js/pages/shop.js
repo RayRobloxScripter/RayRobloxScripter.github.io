@@ -7,6 +7,7 @@ import { renderNav } from '../core/nav.js';
 import { applyDeviceClass } from '../core/device.js';
 import * as S from '../core/settings-store.js';
 import { SKINS } from '../engine/skins.js';
+import { EMOTES, emoteItem } from '../engine/character.js';
 import { watchWallet, balance, fmtCoins, dailyReady, dailyIn, claimDaily, buyAvatar, ownedAvatars, ownedPasses, refundReason, refund, REFUND_MIN } from '../core/wallet.js';
 import { confirmPurchase } from '../core/purchase.js';
 import { pageDone, pageFail } from '../core/page-loader.js';
@@ -27,6 +28,7 @@ async function main() {
       <div class="shop-stage"><div class="shop-preview" id="pv"></div><div class="shop-pinfo" id="pinfo"></div></div>
       <div class="shop-grid" id="grid"></div>
     </div>
+    <section class="section" id="emotes"><div class="section-head"><h2>Emotes</h2><span class="dim small">Press G in a game to use them · click one to try it on the preview</span></div><div class="emote-grid" id="emoteGrid"></div></section>
     <section class="section"><div class="section-head"><h2>Your game passes</h2><span class="dim small">Passes over 🪙 ${REFUND_MIN} can be refunded within 30 days if the game is deleted, made private or the perks are removed</span></div><div id="passes">${spinner()}</div></section>`;
   const paintWallet = () => {
     $('#bal').textContent = fmtCoins(balance());
@@ -39,7 +41,8 @@ async function main() {
   $('#daily').onclick = async () => { try { await claimDaily(); toast('You got 🪙 50!', { kind: 'good' }); } catch (e) { toast(e.message, { kind: 'bad' }); } };
   owned = OFFLINE ? {} : await ownedAvatars();
   import('../core/avatar-preview.js').then(m => { preview = m.avatarPreview($('#pv'), { ...S.myAvatar(), s: selected }); });
-  grid(); paintInfo(); paintWallet();
+  grid(); paintInfo(); paintWallet(); emotes();
+  if (location.hash === '#emotes') setTimeout(() => $('#emotes').scrollIntoView({ behavior: 'smooth' }), 300);
   passes();
 }
 
@@ -74,6 +77,27 @@ async function buy(id) {
   if (!ok) return;
   try { await buyAvatar(id, s.price); owned[id] = true; S.set('avatarSkin', id); toast(`You bought ${s.name} — you’re wearing it now!`, { kind: 'good' }); grid(); paintInfo(); }
   catch (e) { toast('Couldn’t buy it: ' + (/permission/i.test(e.message) ? 'the purchase was refused.' : e.message), { kind: 'bad' }); }
+}
+
+// emotes: free ones everyone has, paid ones bought with coins (kept with the avatars: ownedAvatars/<pid>/emote_<id>)
+function emotes() {
+  const g = $('#emoteGrid'); g.innerHTML = '';
+  for (const e of EMOTES) {
+    const has = !e.price || owned[emoteItem(e.id)];
+    const c = el('div', { class: 'emote-card' + (has ? ' own' : '') });
+    c.innerHTML = `<button class="ec-try" title="Try it on the preview"><span class="ec-icon">${e.icon}</span><b>${esc(e.label)}</b></button><div class="ec-foot">${!e.price ? '<span class="dim small">Free</span>' : has ? '<span class="ec-owned">Owned ✓</span>' : ''}</div>`;
+    c.querySelector('.ec-try').onclick = () => { preview?.emote?.(e.id); $('#pv').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    if (!has) c.querySelector('.ec-foot').append(btn(`🪙 ${fmtCoins(e.price)}`, 'sm primary', () => buyEmote(e)));
+    g.append(c);
+  }
+}
+async function buyEmote(e) {
+  if (OFFLINE) return toast('Sign in to buy emotes.');
+  const ok = await confirmPurchase({ title: e.label + ' emote', subtitle: 'Emote from the Playerr Shop', icon: e.icon, price: e.price,
+    perks: ['Use it in every game (G opens the emote wheel)', 'Other players see it too', 'Yours to keep forever'], note: 'Shop purchases are final and can’t be undone.' });
+  if (!ok) return;
+  try { await buyAvatar(emoteItem(e.id), e.price); owned[emoteItem(e.id)] = true; toast(`You got the ${e.label} emote! Press G in a game to use it.`, { kind: 'good' }); emotes(); preview?.emote?.(e.id); }
+  catch (err) { toast('Couldn’t buy it: ' + (/permission/i.test(err.message) ? 'the purchase was refused.' : err.message), { kind: 'bad' }); }
 }
 
 async function passes() {

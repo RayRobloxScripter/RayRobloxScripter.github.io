@@ -51,9 +51,17 @@ function showFuses(r) {
   if (open && !gateOpen && gate) { gateOpen = true; gate.tween({ position: [gateHome.x, gateHome.y + 7, gateHome.z] }, 2.5, 'out'); game.sound('win'); game.showText('THE GATE IS OPEN — RUN! 🚪', 4); }
   if (!open && gateOpen && gate) { gateOpen = false; gate.moveTo(gateHome.x, gateHome.y, gateHome.z); }
 }
+// out of the round (caught or escaped): watch someone who's still in it
+function watchSurvivors(r) {
+  if (r.phase !== 'play' || role === 'survivor' || role === 'lobby') { if (game.player.spectating) game.stopSpectating(); return; }
+  const left = alive(r).filter(p => !p.isMe);
+  if (!left.length) { if (game.player.spectating) game.stopSpectating(); return; }
+  if (!left.some(p => p.id === game.player.spectating)) game.spectate(left[0]);
+}
 game.shared.onChange('round', r => {
   if (!r) return;
   showFuses(r);
+  game.after(2, () => watchSurvivors(game.shared.get('round') || r));
   const playing = (r.inRound || []).includes(game.me.id);
   if (r.phase !== lastPhase) {
     lastPhase = r.phase;
@@ -67,7 +75,7 @@ game.shared.onChange('round', r => {
     return;
   }
   if (role === 'survivor' && (r.caught || []).includes(game.me.id)) {
-    role = 'dead'; game.sound('hit'); game.showText('IT GOT YOU 💀', 4); game.stat('Role', 'Caught 💀');
+    role = 'dead'; game.sound('hit'); game.showText('IT GOT YOU 💀', 4); game.stat('Role', 'Caught 💀'); game.notify('You can watch the others: ◀ ▶ to switch, Stop to look around', 5);
     game.after(1.5, () => game.player.teleport(...at(lobby)));
   }
   if (role === 'survivor' && (r.escaped || []).includes(game.me.id)) {

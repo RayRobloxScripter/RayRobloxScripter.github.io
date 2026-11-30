@@ -36,6 +36,7 @@ export class Npcs {
     else if (m.op === 'stop') n.target = null;
     else if (m.op === 'speed') n.speed = Math.max(0, Math.min(40, Number(m.v) || 0));
     else if (m.op === 'teleport' && m.v) { n.pos.set(...m.v); if (n.pos.y > -20) n.pos.y = this.ground(n.pos.x, n.pos.y + 2, n.pos.z); n.target = null; n.net = null; this.sendNow = true; }   // y below -20 = put away (hidden)
+    else if (m.op === 'emote') { n.e = m.v || null; n.shownE = n.e; if (n.e) n.ch.emote(n.e); else n.ch.stopEmote(); this.sendNow = true; }
     else if (m.op === 'remove') { n.ch.dispose(); this.list.delete(m.id); }
   }
   // someone else is the host: follow what they share
@@ -76,6 +77,7 @@ export class Npcs {
         if (n.pos.distanceTo(_v) > 12) n.pos.copy(_v); else n.pos.lerp(_v, k);
         let dy = (t.y || 0) - n.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); n.yaw += dy * k;
         speed = t.s || 0;
+        if ((t.e || null) !== (n.shownE || null)) { n.shownE = t.e || null; if (n.shownE) n.ch.emote(n.shownE); else n.ch.stopEmote(); }
       }
       n.ch.root.position.copy(n.pos); n.ch.root.rotation.y = n.yaw; n.ch.root.visible = n.pos.y > -20;
       n.ch.animate(dt, speed, true);
@@ -83,7 +85,7 @@ export class Npcs {
     // the host shares positions a few times a second
     if (host && ((this.sendT -= dt) <= 0 || this.sendNow)) {
       this.sendT = SEND_EVERY; this.sendNow = false;
-      for (const n of this.list.values()) this.o.send?.(n.id, { p: n.pos.toArray().map(v => Math.round(v * 100) / 100), y: Math.round(n.yaw * 100) / 100, s: Math.round(n.moving * 10) / 10 });
+      for (const n of this.list.values()) this.o.send?.(n.id, { p: n.pos.toArray().map(v => Math.round(v * 100) / 100), y: Math.round(n.yaw * 100) / 100, s: Math.round(n.moving * 10) / 10, e: n.ch.emoting || 0 });
     }
   }
   // what the script sees: where each NPC is and which players it can see (clear line of sight, 35 m)

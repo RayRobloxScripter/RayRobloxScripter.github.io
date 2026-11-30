@@ -97,3 +97,25 @@ html:not(.is-mobile) #fuelBtn { display: none; }
 .err-more code { display: block; margin-top: .5rem; padding: .6rem .8rem; border-radius: 10px; background: rgba(255,255,255,.05); word-break: break-word; white-space: pre-wrap; }
 .err-btns { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
 .chat-log .cm.reportable { cursor: pointer; pointer-events: auto; } .chat-log .cm.reportable:hover { background: rgba(255,93,108,.12); border-radius: 6px; }
+
+/* room UI made in Studio → UI (positions are % of the screen) */
+.gui-layer { position: absolute; inset: 0; pointer-events: none !important; z-index: 1; }
+/* tools: hotbar + use button */
+.hotbar { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 16px; background: rgba(10,12,18,.5); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.12); }
+.hotbar .slot { position: relative; width: 58px; height: 58px; border-radius: 12px; border: 2px solid transparent; background: rgba(255,255,255,.07); color: #fff; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.hotbar .slot.on { border-color: var(--acc); background: rgba(79,140,255,.28); }
+.hotbar .si { font-size: 1.45rem; line-height: 1; } .hotbar .sn { font-size: .58rem; font-weight: 700; max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hotbar kbd { position: absolute; top: 2px; left: 5px; font: 700 .58rem ui-monospace, monospace; color: var(--dim); }
+.use-btn { position: absolute; right: 18px; bottom: 34%; width: auto; padding: 0 1rem; font-weight: 800; font-size: .95rem; }
+html:not(.is-mobile) .use-btn { display: none; }
+html.is-mobile .hotbar { bottom: calc(150px + env(safe-area-inset-bottom)); gap: 4px; padding: 4px; } html.is-mobile .hotbar .slot { width: 48px; height: 48px; } html.is-mobile .hotbar kbd { display: none; }
+/* spectating */
+.spec-bar { position: absolute; bottom: 104px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 16px; background: rgba(10,12,18,.6); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.14); }
+.spec-who { padding: 0 .6rem; font-size: .95rem; white-space: nowrap; } .spec-who b { color: #9cc0ff; }
+#specBtn.on { background: linear-gradient(135deg, var(--acc), var(--acc2)); }
+html.is-mobile .spec-bar { bottom: calc(210px + env(safe-area-inset-bottom)); }
+/* emote wheel with lots of emotes */
+.emote-wheel.many { width: 340px; height: 340px; margin: -170px 0 0 -170px; }
+.emote-wheel.many .emote-btn { width: 66px; height: 66px; margin: -33px 0 0 -33px; }
+.emote-wheel.many .emote-btn .ei { font-size: 1.35rem; } .emote-wheel.many .emote-btn .el { font-size: .6rem; }
+.emote-more { position: absolute; left: 50%; bottom: -44px; transform: translateX(-50%); white-space: nowrap; font-size: .8rem; font-weight: 700; color: #fff; background: rgba(10,12,18,.7); padding: .35rem .8rem; border-radius: 999px; text-decoration: none; border: 1px solid rgba(255,255,255,.15); }

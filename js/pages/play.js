@@ -15,13 +15,15 @@ import { Input } from '../engine/input.js';
 import { TouchControls } from '../engine/touch.js';
 import { Player } from '../engine/player.js';
 import { Audio } from '../engine/audio.js';
-import { preload, EMOTES } from '../engine/character.js';
+import { preload, EMOTES, emoteItem } from '../engine/character.js';
+import { Tools } from '../engine/tools.js';
+import { GuiLayer } from '../core/gui.js';
 import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Npcs } from '../engine/npcs.js';
 import { gameData } from '../core/gamedata.js';
-import { watchWallet, earnForPlaying, EARN_EVERY } from '../core/wallet.js';
+import { watchWallet, earnForPlaying, EARN_EVERY, ownedAvatars } from '../core/wallet.js';
 import { listPasses, myPassesIn, buyPassFlow } from '../core/passes.js';
 import { partyPlaying, followLeader } from '../core/party.js';
 import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
@@ -95,6 +97,10 @@ async function main() {
   // scripts (started once we know who's in the server)
   const scripts = new ScriptHost(world, { player, audio, playerName: ME.profile.username, hud, log: (k, t, line) => { if (k === 'error') { console.warn('[Room script]', t, line ? 'line ' + line : ''); if (src.test) hud.notify('Script error' + (line ? ' (line ' + line + ')' : '') + ': ' + t); } } });
 
+  // the room's screen UI (Studio → UI); scripts change it and hear about clicks
+  const gui = new GuiLayer($('#gui'), world.def.gui, { onClick: name => scripts.guiClicked(name) });
+  scripts.h.gui = gui;
+  let tools = null;             // made once the server is joined (below)
   // pick a server, then multiplayer + chat in it
   let mp = null, chat = null, channel = null, sid = qs.get('server'), sk = src.key, meta = {};
   const shared = {};
@@ -136,7 +142,10 @@ async function main() {
     channel = new ServerChannel(sk, (k, v) => {
       if (k.startsWith('_npc_')) return npcs.net(k.slice(5), v);         // NPC positions from the host
       shared[k] = v; scripts.sharedChanged(k, v);
-    }, (n, d, from) => scripts.eventReceived(n, d, from));
+    }, (n, d, from) => {
+      if (n === '_hit') return gotHit(d, from);                           // another player's tool hit someone
+      scripts.eventReceived(n, d, from);
+    });
     mpRef = mp; channelRef = channel;
     if (src.room) addVisit(src.room.id);
     setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
@@ -188,6 +197,48 @@ async function main() {
     setState: (k, v) => { shared[k] = v; }, emit: (n, d) => setTimeout(() => scripts.eventReceived(n, d, meInfo), 0),
     serverOp: op => { if (op === 'lock' || op === 'unlock') meta.locked = op === 'lock'; },
   };
+  // tools: the hotbar (starter tools from Studio → UI, or given by the script)
+  tools = new Tools({
+    world, player, cam, hud, audio, npcs,
+    roster: () => scripts.h.net.roster(scripts.myPos()),
+    onUse: (t, hit) => scripts.toolUsed(t, hit, tools.list),
+    hitPlayer: (id, dmg, t) => { if (tools.pvp) channel?.emit('_hit', { to: id, dmg, tool: t.name, icon: t.icon }); },
+  });
+  scripts.h.tools = tools;
+  for (const t of world.def.tools || []) tools.give(t);
+  function gotHit(d, from) {
+    if (!d || d.to !== ME.pid || from?.id === ME.pid || !tools.pvp || player.dead) return;
+    const dmg = Math.max(0, Math.min(100, Number(d.dmg) || 0));
+    player.damage(dmg); cam.shake = Math.max(cam.shake, 0.25);
+    if (player.dead) hud.sys(`${from?.name || 'Someone'} knocked you out with ${d.tool || 'a tool'}`);
+    scripts.wasHit({ by: from?.name || '', byId: from?.id || '', tool: String(d.tool || ''), damage: dmg });
+  }
+  // spectating: watch other players (the 👁 button, or game.spectate() from the script)
+  const spec = scripts.h.spectate = {
+    target: null, allowed: true,
+    others: () => (mp ? mp.players() : []),
+    start(id) {
+      const list = spec.others();
+      if (!list.length) { hud.notify('There’s nobody else here to watch yet.'); return; }
+      spec.target = (list.find(p => p.pid === id || p.name === id) || list[0]).pid; spec.paint();
+    },
+    stop() { spec.target = null; spec.paint(); },
+    allow(v) { spec.allowed = v !== false; if (!spec.allowed) spec.stop(); spec.paint(); },
+    next(d) { const list = spec.others(); if (!list.length) return spec.stop(); let i = list.findIndex(p => p.pid === spec.target); spec.target = list[(i + d + list.length) % list.length].pid; spec.paint(); },
+    paint() {
+      const who = spec.others().find(p => p.pid === spec.target);
+      $('#specBar').classList.toggle('hide', !who); if (who) $('#specName').textContent = who.name;
+      $('#specBtn').classList.toggle('hide', !spec.allowed || !spec.others().length);
+      $('#specBtn').classList.toggle('on', !!who);
+    },
+  };
+  $('#specBtn').onclick = () => (spec.target ? spec.stop() : spec.start());
+  $('#specPrev').onclick = () => spec.next(-1); $('#specNext').onclick = () => spec.next(1); $('#specStop').onclick = () => spec.stop();
+  hud.onBoard = () => spec.paint();
+  // emotes I own (the free ones, plus any bought in the Shop)
+  hud.ownedEmotes = new Set();
+  if (!OFFLINE) ownedAvatars().then(o => { hud.ownedEmotes = new Set(Object.keys(o)); }).catch(() => {});
+  hud.emoted = id => scripts.emoted(id);
   scripts.start(src.def.script);
   passReady.then(() => sendPasses());
   // removed by the room / server owner: leave immediately
@@ -212,7 +263,7 @@ async function main() {
     const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
     list.unshift({ key, name: src.name, at: Date.now() }); localStorage.setItem('playerr.recent', JSON.stringify(list.slice(0, 12)));
   } catch {}
-  if (OFFLINE) window.__plr = { world, player, cam, input, cars, npcs, scripts };   // local testing only
+  if (OFFLINE) window.__plr = { world, player, cam, input, cars, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
 
   // done loading
   $('#loading').classList.add('out'); $('#hud').classList.remove('hide');
@@ -242,19 +293,24 @@ async function main() {
     const dt = Math.min(0.05, cap ? acc : raw); acc = 0;
     for (const k of input.consume()) {
       scripts.key(k);
+      if (spec.target && (k === 'ArrowLeft' || k === 'ArrowRight')) { spec.next(k === 'ArrowLeft' ? -1 : 1); continue; }
+      tools.key(k);
       if (k === 'KeyG') hud.emoteWheel();
       if (k === 'KeyE') cars.toggleSeat();
       if (k === 'KeyR' && cars.mine?.car.fuel <= 0) cars.tow();
     }
     // each step is guarded: one failing part must never stop the world from being drawn
-    safe('player', () => { if (!player.inCar) player.update(dt); });
+    const watching = spec.target ? mp?.remotes.get(spec.target) : null;
+    if (spec.target && !watching) spec.next(1);                     // they left: watch someone else
+    safe('player', () => { if (watching) player.character.animate(dt, 0, true); else if (!player.inCar) player.update(dt); });
+    safe('tools', () => { if (input.takeClick() && !watching && !player.inCar) tools.use(); tools.update(dt); });
     safe('cars', () => cars.update(dt));
-    safe('camera', () => { if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
+    safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
     safe('hud', () => hud.car(cars.status()));
     safe('scripts', () => scripts.update());
     safe('npcs', () => npcs.update(dt));
     safe('world', () => world.update(dt, player.body.pos));
-    safe('multiplayer', () => { mp?.update(dt); mp?.send(player.netState()); });
+    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState() }); });
     safe('seats', () => cars.poseRemotes(mp));
     world.render(dt);
     labels.render(world.scene, world.camera);
@@ -308,6 +364,7 @@ function makeHud() {
       const b = $('#board'), cols = [...stats.keys()];
       const rows = [{ name: ME.profile.username, me: true }, ...(ctx?.mp?.players() || [])];
       b.style.setProperty('--cols', cols.length);
+      hud.onBoard?.();
       b.innerHTML = `<div class="board-head"><span>Players · ${rows.length}</span>${cols.map(c => `<span>${esc(c)}</span>`).join('')}</div>` +
         rows.slice(0, 12).map(r => `<div class="board-row ${r.me ? 'me' : ''}"><span>${esc(r.name)}</span>${cols.map(c => `<span>${r.me ? esc(stats.get(c)) : '–'}</span>`).join('')}</div>`).join('');
     },
@@ -347,19 +404,25 @@ function makeHud() {
         close();
         if (ch.emoting === e.id) { ch.stopEmote(); return; }
         if (!(await ch.emote(e.id))) hud.notify('Couldn’t load that emote — try again.');
+        else hud.emoted?.(e.id);
       };
-      EMOTES.forEach((e, i) => {
-        const a = (i / EMOTES.length) * Math.PI * 2 - Math.PI / 2;
-        const b = el('button', { class: 'emote-btn' + (ch.emoting === e.id ? ' on' : ''), role: 'menuitem', style: { left: `calc(50% + ${Math.cos(a) * 92}px)`, top: `calc(50% + ${Math.sin(a) * 92}px)` } },
-          el('span', { class: 'ei', text: e.icon }), el('span', { class: 'el', text: e.label }), el('kbd', { text: String(i + 1) }));
+      // the free emotes, plus paid ones bought in the Shop
+      const list = EMOTES.filter(e => !e.price || hud.ownedEmotes?.has(emoteItem(e.id)));
+      const many = list.length > 6, R = many ? 122 : 92;
+      w.classList.toggle('many', many);
+      list.forEach((e, i) => {
+        const a = (i / list.length) * Math.PI * 2 - Math.PI / 2;
+        const b = el('button', { class: 'emote-btn' + (ch.emoting === e.id ? ' on' : ''), role: 'menuitem', style: { left: `calc(50% + ${Math.cos(a) * R}px)`, top: `calc(50% + ${Math.sin(a) * R}px)` } },
+          el('span', { class: 'ei', text: e.icon }), el('span', { class: 'el', text: e.label }), i < 9 ? el('kbd', { text: String(i + 1) }) : '');
         b.onclick = () => pick(e);
         w.append(b);
       });
       w.append(el('div', { class: 'emote-mid', text: ch.emoting ? 'Tap to stop' : 'Emotes' }));
+      if (list.length < EMOTES.length && !OFFLINE) { const more = el('a', { class: 'emote-more', href: '/shop.html#emotes', target: '_blank' }, '🛒 More emotes'); w.append(more); }
       w.querySelector('.emote-mid').onclick = () => { ch.stopEmote(); close(); };
       const onKey = ev => {
         const n = Number(ev.key);
-        if (n >= 1 && n <= EMOTES.length) { ev.preventDefault(); ev.stopImmediatePropagation(); pick(EMOTES[n - 1]); }
+        if (n >= 1 && n <= Math.min(9, list.length)) { ev.preventDefault(); ev.stopImmediatePropagation(); pick(list[n - 1]); }
         else if (ev.key === 'Escape' || ev.code === 'KeyG') { ev.preventDefault(); ev.stopImmediatePropagation(); close(); }
       };
       addEventListener('keydown', onKey, true);
@@ -495,7 +558,7 @@ function rejoin(c) {
 function helpTab(body) {
   body.innerHTML = isMobile()
     ? `<p><b>Move:</b> the stick at the bottom. Push it all the way to run.</p><p><b>Jump:</b> the ⤒ button. Hold it in water to swim up.</p><p><b>Look around:</b> drag anywhere. Pinch to zoom.</p><p><b>Chat:</b> 💬 · <b>Emotes:</b> 💃</p>`
-    : `<p><b>W A S D</b> or arrow keys — move · <b>Shift</b> — run · <b>Space</b> — jump / swim up</p><p><b>Drag</b> with the mouse — look around · <b>Scroll</b> — zoom (all the way in for first person)</p><p><b>/</b> or <b>Enter</b> — chat · <b>G</b> — emote wheel (then 1–5) · <b>E</b> — get in / out of a car (W/S drive, A/D steer, Space handbrake, hold F at a pump to refuel, R for a tow) · <b>Esc</b> — this menu${S.get('shiftLock') ? ' · <b>Ctrl</b> — shift lock' : ''}</p>`;
+    : `<p><b>W A S D</b> or arrow keys — move · <b>Shift</b> — run · <b>Space</b> — jump / swim up</p><p><b>Drag</b> with the mouse — look around · <b>Scroll</b> — zoom (all the way in for first person)</p><p><b>/</b> or <b>Enter</b> — chat · <b>G</b> — emote wheel (then 1–9) · <b>1–9</b> — equip a tool, <b>click</b> to use it · <b>E</b> — get in / out of a car (W/S drive, A/D steer, Space handbrake, hold F at a pump to refuel, R for a tow) · <b>Esc</b> — this menu${S.get('shiftLock') ? ' · <b>Ctrl</b> — shift lock' : ''}</p>`;
 }
 
 main().catch(e => fail(e));

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { r, set, update, remove, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, serverTimestamp, off, get, onValue } from '../core/firebase.js';
 import { Character } from './character.js';
+import { HeldItem } from './tools.js';
 import { el, esc } from '../core/ui.js';
 import * as S from '../core/settings-store.js';
 
@@ -54,12 +55,15 @@ export class Multiplayer {
     rp.tyaw = v.y ?? rp.tyaw; rp.s = v.s || 0; rp.g = v.g;
     if (v.w === 1 && rp.w !== 1 && this.world.water && !added) { this.world.splashes?.splash(rp.target.x, this.world.water.level, rp.target.z, 9); }
     rp.w = v.w;
+    // the tool in their hand (and each time they use it)
+    rp.tk = v.tk || null; rp.tc = v.tc; rp.tl = v.tl === 1;
+    if (v.ts !== undefined && v.ts !== rp.ts) { if (rp.ts !== undefined && rp.held) rp.held.swing = 1; rp.ts = v.ts; }
     const want = v.e === 1 ? 'dance' : v.e || null;                  // which emote they're doing (1 = old clients' dance)
     if (want !== rp.wantEmote) { rp.wantEmote = want; if (want) rp.ch.emote(want); else rp.ch.stopEmote(); }
   }
   drop(pid) {
     const rp = this.remotes.get(pid); if (!rp) return;
-    rp.label.element.remove(); rp.ch.dispose(); this.remotes.delete(pid);
+    rp.label.element.remove(); rp.ch.dispose(); rp.held?.dispose(); this.remotes.delete(pid);
     this.cb.onLeave?.(pid, rp.name); this.cb.onChange?.();
   }
   // send my state (throttled; only when something changed)
@@ -86,6 +90,7 @@ export class Multiplayer {
       rp.ch.animate(dt, rp.s, rp.g !== 0, rp.w === 1);
       if (rp.w === 1 && this.world.water && rp.s > 0.3 && (rp.fxT = (rp.fxT || 0) - dt) <= 0) { rp.fxT = 0.25; this.world.splashes?.wake(rp.pos.x, this.world.water.level, rp.pos.z, rp.s); }
       rp.labelEl.querySelector('.np-name').style.display = showNames ? '' : 'none';
+      if (rp.tk || rp.held) { rp.held ??= new HeldItem(this.world.scene); rp.held.set(rp.tk, rp.tc); rp.held.update(dt, rp.ch, rp.yaw, 0, rp.tl); }
     }
   }
   players() { return [...this.remotes.values()].map(rp => ({ pid: rp.pid, name: rp.name })); }

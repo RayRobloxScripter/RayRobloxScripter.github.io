@@ -158,3 +158,14 @@ html.studio .party-fab, html.studio .party-panel { display: none; }
   .home2-body .party-fab { display: none; }
   .party-panel.from-rail, .home2-body .party-panel { left: 88px; bottom: auto; top: 50%; transform: translateY(-30%); }
 }
+
+/* room UI elements (js/core/gui.js) — used by the game and Studio's preview */
+.gui { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; font-weight: 700; line-height: 1.15; padding: 0 .4em; white-space: pre-wrap; word-break: break-word; pointer-events: none; }
+.gui-hidden { display: none !important; }
+.gui-label { text-shadow: 0 2px 8px rgba(0,0,0,.55); }
+.gui-button { pointer-events: auto; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.3); transition: transform .1s, filter .15s; user-select: none; }
+.gui-button:hover { filter: brightness(1.12); } .gui-button:active { transform: scale(.96); }
+.gui-icon { padding: 0; text-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.gui-bar { padding: 0; justify-content: flex-start; position: absolute; }
+.gui-bar i { position: absolute; left: 0; top: 0; bottom: 0; transition: width .25s; }
+.gui-bar span { position: relative; width: 100%; font-size: .8em; text-shadow: 0 1px 4px rgba(0,0,0,.6); }

@@ -175,3 +175,12 @@
 .pass-card .pc-price { color: #ffe08a; font-weight: 800; }
 .hcoins { position: absolute; right: 2.4rem; }
 @media (max-width: 760px) { .hcoins { right: 0; } }
+
+/* Shop → Emotes */
+.emote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .7rem; }
+.emote-card { border: 1px solid var(--line); border-radius: 14px; background: var(--card, rgba(255,255,255,.04)); overflow: hidden; display: flex; flex-direction: column; }
+.emote-card .ec-try { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: .9rem .5rem .5rem; }
+.emote-card .ec-try:hover .ec-icon { transform: scale(1.15); }
+.emote-card .ec-icon { font-size: 2rem; transition: transform .15s; }
+.emote-card .ec-foot { display: flex; justify-content: center; padding: 0 .5rem .7rem; min-height: 2rem; align-items: center; }
+.emote-card .ec-owned { color: #35d07f; font-weight: 700; font-size: .85rem; }

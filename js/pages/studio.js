@@ -14,6 +14,7 @@ import { explorer, properties, worldPanel } from '../studio/panels.js';
 import { codePanel } from '../studio/code.js';
 import { PRESETS } from '../studio/presets.js';
 import { passesPanel } from '../studio/passes-panel.js';
+import { uiPanel } from '../studio/ui-panel.js';
 import { TeamCreate, listCollaborators, addCollaborator, removeCollaborator, sharedWithMe, isCollaborator } from '../studio/teamcreate.js';
 import { listFriends } from '../core/friends.js';
 
@@ -119,7 +120,7 @@ async function openEditor() {
     <div class="st-main" id="main">
       <aside class="panel" id="pLeft"></aside>
       <div class="viewport" id="vp"><canvas id="cv"></canvas><div class="vp-hint" id="hint">${isMobile() ? 'Drag to orbit · pinch to zoom · tap a part to select' : 'Right-drag to orbit · Shift-drag / middle to pan · WASD QE to fly · 1–4 tools · Ctrl+D duplicate · F focus'}</div></div>
-      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button><button data-r="passes">Passes</button></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rPasses" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
+      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button><button data-r="ui">UI</button><button data-r="passes">Passes</button></div><div id="rUi" class="hide" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column"></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rPasses" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
     </div></div>`;
   const loadingGate = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Building your world…')}<div class="dim small" id="lstep"></div></div>` }); document.body.append(loadingGate);
   const ed = new Editor($('#cv'), def);
@@ -136,6 +137,7 @@ async function openEditor() {
   };
   mountPanels();
   const passes = passesPanel($('#rPasses'), () => roomId);
+  const ui = uiPanel($('#rUi'), ed);
   const code = codePanel($('#rScript'), { get: () => script, set: v => { script = v; }, onChange: () => { ed.dirty = true; } });
   // right panel tabs
   // only the panel's own tabs (the Script panel has its own Script / Script Help / API tabs inside it)
@@ -144,8 +146,9 @@ async function openEditor() {
     topTabs.forEach(x => x.classList.toggle('on', x === b));
     $('#main').classList.remove('code-full');
     if (b.dataset.r === 'script') $('#rScript').querySelector('.rtabs button[data-t="code"]')?.click();
-    ['props', 'world', 'script', 'passes'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
+    ['props', 'world', 'script', 'passes', 'ui'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
     if (b.dataset.r === 'passes') passes.refresh();
+    if (b.dataset.r === 'ui') ui.refresh();
     $('#main').classList.toggle('code-open', b.dataset.r === 'script');
     dispatchEvent(new Event('resize'));
   });

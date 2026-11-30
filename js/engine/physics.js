@@ -131,7 +131,7 @@ export class Physics {
   }
   // distance along a ray to the first solid thing (for the camera), or max
   raycast(origin, dir, max, parts = false) {   // parts = true: parts only (callers that sample the terrain exactly themselves)
-    let best = max;
+    let best = max; this.lastHit = null;           // lastHit: the part the ray stopped at (null = nothing / terrain)
     const step = 2, end = origin.clone().addScaledVector(dir, max), set = new Set();
     for (let t = 0; t <= max; t += step) { const p = origin.clone().addScaledVector(dir, t); this.nearby(p, 1).forEach(c => set.add(c)); }
     this.nearby(end, 1).forEach(c => set.add(c));
@@ -150,9 +150,9 @@ export class Physics {
         if (Math.abs(sd) < 1e-9) { if (so > 0) hit = false; }
         else { const tp = -so / sd; if (sd < 0) t0 = Math.max(t0, tp); else t1 = Math.min(t1, tp); if (t0 > t1) hit = false; }
       }
-      if (hit && t0 < best) best = t0;
+      if (hit && t0 < best) { best = t0; this.lastHit = c.part; }
     }
-    if (this.terrain && !parts) for (let t = 0.5; t < best; t += 0.5) { const p = origin.clone().addScaledVector(dir, t); if (p.y < this.terrain.heightAt(p.x, p.z) + 0.3) { best = t; break; } }
+    if (this.terrain && !parts) for (let t = 0.5; t < best; t += 0.5) { const p = origin.clone().addScaledVector(dir, t); if (p.y < this.terrain.heightAt(p.x, p.z) + 0.3) { best = t; this.lastHit = null; break; } }
     return best;
   }
 }

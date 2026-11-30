@@ -27,6 +27,7 @@ class Npc {
   get sees() { return [...(npcState.get(this.id)?.sees || [])]; }               // ids of players it can see
   canSee(player) { return this.sees.includes(typeof player === 'string' ? player : player?.id); }
   distanceTo(p) { const a = this.position, b = p.position || asVec(toArr(p)); return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
+  emote(id) { send({ t: 'npc', op: 'emote', id: this.id, v: id == null ? null : String(id) }); }
   moveTo(x, y, z) { const seq = ++npcSeq; send({ t: 'npc', op: 'move', id: this.id, v: typeof x === 'object' ? toArr(x.position || x) : [x, y, z], seq }); return seq; }
   // walk somewhere and wait until it gets there (true) or gets stuck (false)
   walkTo(x, y, z) { const seq = this.moveTo(x, y, z); return new Promise(res => npcWaits.set(seq, res)); }
@@ -46,6 +47,25 @@ const board = name => Object.freeze({
   mine: () => ask('boardMine', { board: String(name) }),
   top: (n = 10, lowFirst = false) => ask('boardTop', { board: String(name), n: Math.min(100, Math.max(1, n)), low: !!lowFirst }),
 });
+// the room's UI (Studio → UI): name → element; clicks come back from the game
+const gui = new Map(), guiClicks = new Map();
+const GUI_PROPS = ['text', 'x', 'y', 'w', 'h', 'bg', 'color', 'fill', 'size', 'radius', 'value', 'visible', 'z'];
+const guiProps = p => { const o = {}; for (const k of GUI_PROPS) if (p && p[k] !== undefined) o[k] = k === 'visible' ? !!p[k] : typeof p[k] === 'number' ? p[k] : String(p[k]); return o; };
+class UiEl {
+  constructor(name) { this.name = name; }
+  get _s() { return gui.get(this.name) || {}; }
+  get type() { return this._s.type; } get text() { return this._s.text; } get visible() { return this._s.visible !== false; } get value() { return this._s.value; }
+  get exists() { return gui.has(this.name); }
+  set(props) { const c = guiProps(props); Object.assign(this._s, c); send({ t: 'gui', op: 'set', name: this.name, props: c }); return this; }
+  setText(t) { return this.set({ text: String(t) }); }
+  setValue(v) { return this.set({ value: Math.max(0, Math.min(1, Number(v) || 0)) }); }    // bars: 0 – 1
+  show() { return this.set({ visible: true }); } hide() { return this.set({ visible: false }); }
+  onClick(fn) { if (!guiClicks.has(this.name)) guiClicks.set(this.name, []); guiClicks.get(this.name).push(fn); return this; }
+  destroy() { gui.delete(this.name); send({ t: 'gui', op: 'remove', name: this.name }); }
+}
+// tools (the hotbar): what I have and what's in my hand
+let toolList = [], toolEquipped = null; const toolUseHandlers = [], hitHandlers = [], emoteHandlers = [];
+let spectating = null;
 // game passes in this room (the game tells us which ones this player owns)
 let passList = []; const passHandlers = [];
 const findPass = k => passList.find(p => p.id === k || p.name === k);
@@ -126,7 +146,38 @@ const game = {
     damage(n) { send({ t: 'player', op: 'damage', v: Number(n) }); },
     heal(n) { send({ t: 'player', op: 'heal', v: Number(n) }); },
     setCheckpoint(p) { send({ t: 'player', op: 'checkpoint', v: p instanceof Part ? p._s.pos : toArr(p) }); },
+    emote(id) { send({ t: 'player', op: 'emote', v: String(id) }); },             // any emote, even ones the player hasn't bought
+    stopEmote() { send({ t: 'player', op: 'emote', v: null }); },
+    get spectating() { return spectating; },                                     // id of the player I'm watching, or null
   },
+  // ---- screen UI made in Studio → UI (or here with game.ui.create) ----
+  ui: Object.freeze({
+    get(name) { return gui.has(String(name)) ? new UiEl(String(name)) : null; },
+    all() { return [...gui.keys()].map(n => new UiEl(n)); },
+    create(props = {}) {
+      const name = String(props.name || 'UI' + (gui.size + 1)).slice(0, 30), type = String(props.type || 'label');
+      const s = { name, type, visible: true, ...guiProps(props) }; gui.set(name, s);
+      send({ t: 'gui', op: 'create', name, props: { ...guiProps(props), type } }); return new UiEl(name);
+    },
+  }),
+  // ---- tools in the hotbar ----
+  tools: Object.freeze({
+    give(t, opts = {}) { const spec = typeof t === 'string' ? { kind: t, ...opts } : { ...t }; send({ t: 'tools', op: 'give', v: JSON.parse(JSON.stringify(spec)) }); },
+    take(name) { send({ t: 'tools', op: 'take', v: String(name) }); },
+    clear() { send({ t: 'tools', op: 'clear' }); },
+    equip(name) { send({ t: 'tools', op: 'equip', v: name == null ? null : String(name) }); },
+    list() { return toolList.map(x => ({ ...x })); },
+    get equipped() { return toolEquipped; },
+    has(name) { return toolList.some(x => x.name === name || x.kind === name); },
+    pvp(on = true) { send({ t: 'tools', op: 'pvp', v: !!on }); },                  // can tools hurt other players?
+  }),
+  onToolUse(fn) { toolUseHandlers.push(fn); },          // (tool, hit) — hit: { player | npc | part, position } or null
+  onHit(fn) { hitHandlers.push(fn); },                  // another player hit me: ({ by, tool, damage })
+  onEmote(fn) { emoteHandlers.push(fn); },              // I started an emote: (id)
+  // ---- spectating (watch other players, e.g. after you're caught) ----
+  spectate(target) { const id = target == null ? '' : typeof target === 'string' ? target : String(target.id || ''); send({ t: 'spectate', op: 'start', v: id }); },
+  stopSpectating() { send({ t: 'spectate', op: 'stop' }); },
+  allowSpectate(on = true) { send({ t: 'spectate', op: 'allow', v: !!on }); },     // the 👁 button (on by default)
   notify(text, seconds = 3) { send({ t: 'ui', op: 'notify', text: String(text).slice(0, 200), s: seconds }); },
   showText(text, seconds = 3) { send({ t: 'ui', op: 'big', text: String(text).slice(0, 80), s: seconds }); },
   chat(text) { send({ t: 'ui', op: 'chat', text: String(text).slice(0, 200) }); },
@@ -213,6 +264,7 @@ self.onmessage = e => {
     player = { ...player, ...m.player };
     if (m.me) me = m.me; if (m.roster) roster = m.roster; if (m.server) server = { ...server, ...m.server }; host = m.host !== false;
     for (const [k, v] of Object.entries(m.shared || {})) shared.set(k, v);
+    for (const g of m.gui || []) gui.set(g.name, { ...g });
     let fn;
     try { fn = new AsyncFunction('game', 'print', 'vec', m.code); }
     catch (err) { report(err); return; }
@@ -227,6 +279,8 @@ self.onmessage = e => {
     if (m.host != null && m.host !== host) { host = m.host; if (host) fire(hostHandlers); }
     if (m.server) server = { ...server, ...m.server };
     if (m.npcs) for (const [id, v] of Object.entries(m.npcs)) npcState.set(id, v);
+    if (m.tools) { toolList = m.tools.list; toolEquipped = m.tools.equipped; }
+    if ('spec' in m) spectating = m.spec || null;
     send({ t: 'pong' });
   } else if (m.t === 'touch') {
     const who = { name: player.name, position: asVec(player.pos) }, s = parts.get(m.id);
@@ -247,5 +301,9 @@ self.onmessage = e => {
   else if (m.t === 'dataRes') { const w = dataWaits.get(m.req); dataWaits.delete(m.req); if (w) m.ok ? w.res(m.value) : w.rej(new Error(m.error || 'Saving failed')); }
   else if (m.t === 'npcArrived') { npcWaits.get(m.seq)?.(m.ok); npcWaits.delete(m.seq); }
   else if (m.t === 'event') fire(eventHandlers.get(m.name), m.data, m.from || {});
+  else if (m.t === 'guiClick') fire(guiClicks.get(m.name), new UiEl(m.name));
+  else if (m.t === 'toolUse') { toolList = m.list || toolList; toolEquipped = m.tool?.name ?? toolEquipped; fire(toolUseHandlers, m.tool, m.hit ? { ...m.hit, position: m.hit.position, part: m.hit.part && parts.has(m.hit.part) ? new Part(m.hit.part) : null, npc: m.hit.npc ? new Npc(m.hit.npc) : null } : null); }
+  else if (m.t === 'hit') fire(hitHandlers, m.info);
+  else if (m.t === 'emoted') fire(emoteHandlers, m.id);
   else if (m.t === 'moved') { const s = parts.get(m.id); if (s) s.pos = m.pos; }
 };

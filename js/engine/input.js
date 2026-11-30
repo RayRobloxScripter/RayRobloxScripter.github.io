@@ -22,7 +22,8 @@ export class Input {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('pointerdown', e => {
       if (e.pointerType === 'touch') return;
-      drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId);
+      if (this.locked && e.button === 0) { this.clicked = true; return; }        // shift lock / first person: every click uses your tool
+      drag = { x: e.clientX, y: e.clientY }; this.press = { x: e.clientX, y: e.clientY, t: performance.now() }; canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') return;
@@ -30,7 +31,11 @@ export class Input {
       if (!drag) return;
       cam.rotate(e.clientX - drag.x, e.clientY - drag.y); drag = { x: e.clientX, y: e.clientY };
     });
-    canvas.addEventListener('pointerup', () => { drag = null; });
+    canvas.addEventListener('pointerup', e => {
+      // a click (not a drag to look around) uses the tool in your hand
+      const d = this.press; this.press = null; drag = null;
+      if (d && e.button === 0 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && performance.now() - d.t < 350) this.clicked = true;
+    });
     canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom(e.deltaY); }, { passive: false });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; document.documentElement.classList.toggle('shiftlocked', this.locked); });
   }
@@ -49,6 +54,7 @@ export class Input {
     if (this.touch.run) return true;
     return S.get('sprintMode') === 'toggle' ? this.sprintToggled : this.down('ShiftLeft', 'ShiftRight');
   }
+  takeClick() { const c = this.clicked; this.clicked = false; return c && this.enabled; }
   // keys pressed since the last frame (for scripts and hotkeys)
   consume() { const p = [...this.pressed]; this.pressed.clear(); return p; }
 }

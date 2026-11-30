@@ -174,10 +174,11 @@ export class World {
   // world data for saving (Studio)
   serialize() {
     const parts = [...this.parts.values()].filter(e => !e.data.locked).map(e => { const { _vy, ...d } = e.data; return d; });
-    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, folders: this.def.folders || [] };
+    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, folders: this.def.folders || [], gui: this.def.gui || [], tools: this.def.tools || [] };
   }
 }
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 function normalise(def = {}) {
-  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', cars: Array.isArray(def.cars) ? def.cars : [], folders: Array.isArray(def.folders) ? def.folders : [] };
+  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', cars: Array.isArray(def.cars) ? def.cars : [], folders: Array.isArray(def.folders) ? def.folders : [],
+    gui: Array.isArray(def.gui) ? def.gui : Object.values(def.gui || {}), tools: Array.isArray(def.tools) ? def.tools : Object.values(def.tools || {}) };   // Studio → UI: screen layout and starter tools
 }
