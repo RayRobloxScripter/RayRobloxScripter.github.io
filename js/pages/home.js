@@ -15,6 +15,7 @@ import { liveCount } from '../core/servers.js';
 import * as S from '../core/settings-store.js';
 import { isAdmin } from '../core/moderation.js';
 import { watchParty } from '../core/party.js';
+import { attachSuggest, aiSearch } from '../core/search-suggest.js';
 
 const page = $('#page'), qs = new URLSearchParams(location.search);
 const ROW = 30, ALL = 100;
@@ -22,6 +23,7 @@ const ROW = 30, ALL = 100;
 async function main() {
   await requireAccount();
   applyDeviceClass(); renderNav('home');
+  if (qs.get('ai')) { aiResults(qs.get('ai')); return; }       // don't hold the page loader while Dash streams
   if (qs.get('q')) return results(qs.get('q'));
   if (qs.get('list')) return fullList(qs.get('list'));
   document.body.classList.add('home2-body');
@@ -69,7 +71,7 @@ async function main() {
     if (b) { b.textContent = n; b.classList.toggle('hide', !p); }
     item?.classList.toggle('on', !!p);
   });
-  $('#hSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); if (v) location.href = '/index.html?q=' + encodeURIComponent(v); };
+  attachSuggest($('#hSearch'));
   rowArrows();
   // your character, spinning slowly (not on small phones, to save battery)
   if (!(isMobile() && innerWidth < 520)) import('../core/avatar-preview.js').then(m => m.avatarPreview($('#hAvatar'), S.myAvatar())).catch(() => {});
@@ -161,6 +163,37 @@ async function results(q) {
   pre.forEach(w => g.append(roomCard(w, { premade: true })));
   rooms.forEach(rm => g.append(roomCard(rm)));
   if (!pre.length && !rooms.length) g.innerHTML = `<div class="empty">No rooms match “${esc(q)}”. Try another word, or <a href="/studio.html" style="color:var(--acc)">make it yourself</a>.</div>`;
+}
+
+// "Search with AI": Dash reads the room list and picks the ones that fit what you asked for (streamed in)
+async function aiResults(q) {
+  const nav = document.querySelector('#navSearch input'); if (nav) nav.value = q;
+  page.innerHTML = `<div class="ai-head"><div class="ai-badge">✨ Dash</div><h2>“${esc(q)}”</h2><a class="dim small" href="/index.html?q=${encodeURIComponent(q)}">Normal search instead</a></div>
+    <div class="ai-answer"><div class="ai-status" id="aiStatus"><span class="ai-orb"></span><span>Searching for rooms<span class="ai-dots"><i>.</i><i>.</i><i>.</i></span></span></div><div class="ai-text hide" id="aiText"></div></div>
+    <div class="ai-grid" id="aiGrid"></div>`;
+  const status = $('#aiStatus'), text = $('#aiText'), grid = $('#aiGrid');
+  let n = 0, started = false;
+  const begin = () => { if (started) return; started = true; status.querySelector('span:last-child').firstChild.textContent = 'Found some rooms'; status.classList.add('found'); text.classList.remove('hide'); };
+  try {
+    const { picks } = await aiSearch(q, {
+      onText: t => { if (!t) return; begin(); text.innerHTML = esc(t).replace(/\n/g, '<br>') + '<span class="ai-caret"></span>'; },
+      onPick: ({ room, why }) => {
+        begin();
+        const c = el('a', { class: 'ai-card', href: room.href, style: { animationDelay: (n++ % 6) * 60 + 'ms' } });
+        const img = room.premade ? thumbFor(room.id.slice(2)) : room.thumb;
+        c.innerHTML = `<div class="ai-img" style="background:${img ? `url('${esc(img)}') center/cover, ` : ''}${room.gradient || 'linear-gradient(135deg,#1c2230,#2a3346)'}"></div>
+          <div class="ai-body"><div class="ai-name">${esc(room.name)}</div><div class="ai-by">${esc(room.by ? 'by ' + room.by : '')} · up to ${room.players || '?'} players</div>${why ? `<div class="ai-why">${esc(why)}</div>` : ''}</div>`;
+        grid.append(c);
+      },
+    });
+    text.querySelector('.ai-caret')?.remove();
+    status.remove();
+    if (!picks) grid.innerHTML = `<div class="empty">Dash couldn’t find a room like that yet. Try different words, or <a href="/studio.html" style="color:var(--acc)">make it yourself</a>!</div>`;
+  } catch (e) {
+    status.classList.add('bad');
+    status.innerHTML = `<span>😕</span><span>${esc(e.status === 429 ? 'You’ve used all your AI searches for today. They reset at midnight (UTC).' : e.message)}</span>`;
+    grid.innerHTML = `<a class="btn ghost" href="/index.html?q=${encodeURIComponent(q)}">Search normally instead</a>`;
+  }
 }
 
 main().then(pageDone).catch(e => { pageFail(e);  console.error(e); page.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`; });

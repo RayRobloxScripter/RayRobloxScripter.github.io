@@ -184,3 +184,23 @@
 .emote-card .ec-icon { font-size: 2rem; transition: transform .15s; }
 .emote-card .ec-foot { display: flex; justify-content: center; padding: 0 .5rem .7rem; min-height: 2rem; align-items: center; }
 .emote-card .ec-owned { color: #35d07f; font-weight: 700; font-size: .85rem; }
+
+/* AI search results */
+.ai-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin: .4rem 0 1rem; } .ai-head h2 { margin: 0; }
+.ai-badge { font-weight: 800; font-size: .8rem; padding: .25rem .65rem; border-radius: 999px; background: linear-gradient(135deg, var(--acc), #a05aff); color: #fff; }
+.ai-answer { border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; background: linear-gradient(135deg, rgba(79,140,255,.08), rgba(160,90,255,.08)); margin-bottom: 1.1rem; }
+.ai-status { display: flex; align-items: center; gap: .7rem; font-weight: 700; }
+.ai-status.found { color: var(--dim); font-weight: 600; font-size: .85rem; margin-bottom: .5rem; } .ai-status.bad { color: #ff8a8a; }
+.ai-orb { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--acc), #a05aff, #35d07f, var(--acc)); animation: aiSpin 1s linear infinite; box-shadow: 0 0 18px rgba(124,120,255,.6); }
+.ai-status.found .ai-orb { animation: none; width: 10px; height: 10px; box-shadow: none; }
+@keyframes aiSpin { to { transform: rotate(1turn); } }
+.ai-dots i { font-style: normal; animation: aiDot 1.2s infinite; } .ai-dots i:nth-child(2) { animation-delay: .2s; } .ai-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes aiDot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
+.ai-text { line-height: 1.55; }
+.ai-caret { display: inline-block; width: .5em; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--acc); animation: aiDot 1s infinite; border-radius: 2px; }
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .9rem; }
+.ai-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; color: var(--text); text-decoration: none; background: var(--card, rgba(255,255,255,.04)); animation: aiCard .45s cubic-bezier(.2,1,.35,1) both; transition: transform .15s; }
+.ai-card:hover { transform: translateY(-3px); }
+@keyframes aiCard { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+.ai-img { aspect-ratio: 16 / 9; } .ai-body { padding: .7rem .85rem .9rem; } .ai-name { font-weight: 800; } .ai-by { font-size: .78rem; color: var(--dim); margin: .15rem 0 .4rem; }
+.ai-why { font-size: .86rem; line-height: 1.45; }

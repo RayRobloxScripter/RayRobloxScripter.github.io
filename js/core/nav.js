@@ -7,6 +7,7 @@ import { ADMINS } from './moderation.js';
 import { watchWallet, fmtCoins } from './wallet.js';
 import { mountPartyWidget } from './party.js';
 import * as S from './settings-store.js';
+import { attachSuggest } from './search-suggest.js';
 
 export function renderNav(active = '') {
   const host = document.getElementById('nav');
@@ -29,7 +30,7 @@ export function renderNav(active = '') {
     </div>`;
   const q = new URLSearchParams(location.search).get('q');
   if (q) host.querySelector('input[name=q]').value = q;
-  host.querySelector('#navSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); location.href = '/index.html' + (v ? '?q=' + encodeURIComponent(v) : ''); };
+  attachSuggest(host.querySelector('#navSearch'));         // rooms slide down as you type, plus "Search with AI"
   const menu = el('div', { class: 'menu hide' });
   menu.innerHTML = `<a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}">Profile</a><a href="/settings.html">Settings</a><a href="/studio.html">My rooms</a>${ADMINS.includes(ME?.pid) ? '<a href="/mod.html">🛡️ Moderation</a>' : ''}<button id="soBtn">Sign out</button>`;
   host.append(menu);
