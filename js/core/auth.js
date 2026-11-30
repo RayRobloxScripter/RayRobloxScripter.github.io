@@ -40,7 +40,7 @@ export async function service(path, body) {
   return j;
 }
 
-const LOGO = `<div class="gate-logo"><span class="logo-mark">P</span><span>Playerr</span></div>`;
+const LOGO = `<div class="gate-logo"><span class="logo-mark">P</span><span>layerr</span></div>`;
 function showSignIn(message) {
   const g = gate(`${LOGO}
     <h1>Build worlds. Play together.</h1>

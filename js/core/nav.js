@@ -12,7 +12,7 @@ export function renderNav(active = '') {
   const name = ME?.profile?.username || 'Player';
   host.className = 'topbar';
   host.innerHTML = `
-    <a class="brand" href="/index.html"><span class="logo-mark">P</span><span class="brand-name">Playerr</span></a>
+    <a class="brand" href="/index.html" aria-label="Playerr"><span class="logo-mark">P</span><span class="brand-name">layerr</span></a>
     <nav class="tabs">
       <a href="/index.html" class="${active === 'home' ? 'on' : ''}">Home</a>
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}">Create</a>

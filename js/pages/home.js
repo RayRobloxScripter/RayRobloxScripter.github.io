@@ -46,7 +46,7 @@ async function main() {
           <a class="hbell" href="/friends.html" title="Friend requests">🔔<b class="badge hide" id="bellReq"></b></a>
         </div>
         <div class="hhero-text">
-          <div class="wordmark"><span class="logo-mark">P</span>PLAYERR</div>
+          <div class="wordmark" aria-label="Playerr"><span class="logo-mark">P</span>LAYERR</div>
           <h1>Home</h1>
           <p>Welcome back, <b>${esc(name)}</b>!</p>
         </div>

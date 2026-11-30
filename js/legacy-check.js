@@ -37,7 +37,7 @@
     '<div style="max-width:440px;margin:0 auto;padding:48px 20px 32px;box-sizing:border-box">' +
       // logo
       '<div style="text-align:center;margin-bottom:28px"><span style="display:inline-block;width:44px;height:44px;line-height:44px;border-radius:13px;background:#4f8cff;background-image:linear-gradient(135deg,#4f8cff,#7c4dff);color:#fff;font-weight:800;font-size:22px;vertical-align:middle;box-shadow:0 8px 24px rgba(79,140,255,.45)">P</span>' +
-      '<span style="display:inline-block;margin-left:10px;font-size:24px;font-weight:800;letter-spacing:-.02em;vertical-align:middle">Playerr</span></div>' +
+      '<span style="display:inline-block;margin-left:3px;font-size:24px;font-weight:800;letter-spacing:-.02em;vertical-align:middle">layerr</span></div>' +
       // card
       '<div style="background:rgba(22,26,36,.92);border:1px solid rgba(255,255,255,.09);border-radius:22px;padding:28px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.45)">' +
         '<div style="width:64px;height:64px;margin:0 auto 16px;border-radius:50%;background:rgba(255,181,71,.13);text-align:center;line-height:64px;font-size:30px">⚠️</div>' +

@@ -2,7 +2,7 @@
 import { service, saveSession, startSignIn, redirectUri } from '../core/auth.js';
 import { gate, esc, spinner } from '../core/ui.js';
 
-const LOGO = `<div class="gate-logo"><span class="logo-mark">P</span><span>Playerr</span></div>`;
+const LOGO = `<div class="gate-logo"><span class="logo-mark">P</span><span>layerr</span></div>`;
 (async () => {
   const q = new URLSearchParams(location.search);
   const g = gate(LOGO + spinner('Finishing sign-in…'));

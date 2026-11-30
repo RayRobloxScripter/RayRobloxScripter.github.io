@@ -82,8 +82,8 @@
 .hsearch button { background: none; border: 0; color: var(--text); font-size: 1.3rem; padding: 0 1rem; cursor: pointer; }
 .hbell { position: absolute; right: 0; font-size: 1.25rem; } .hbell .badge { position: absolute; top: -6px; right: -10px; }
 .hhero-text { margin-top: auto; position: relative; z-index: 1; padding-top: 2.5rem; }
-.wordmark { display: flex; align-items: center; gap: .1em; font-size: clamp(2.6rem, 7vw, 5rem); font-weight: 900; letter-spacing: .02em; line-height: 1; text-shadow: 0 6px 30px rgba(0,0,0,.5); }
-.wordmark .logo-mark { width: 1em; height: 1em; border-radius: .26em; font-size: 1em; margin-right: .08em; transform: rotate(-8deg); box-shadow: 0 10px 30px rgba(79,140,255,.45); }
+.wordmark { display: flex; align-items: center; gap: 0; font-size: clamp(2.6rem, 7vw, 5rem); font-weight: 900; letter-spacing: .02em; line-height: 1; text-shadow: 0 6px 30px rgba(0,0,0,.5); }
+.wordmark .logo-mark { width: .92em; height: .92em; border-radius: .22em; font-size: .78em; margin-right: .05em; transform: rotate(-8deg); box-shadow: 0 10px 30px rgba(79,140,255,.45); }
 .hhero h1 { font-size: clamp(2rem, 4.4vw, 3rem); margin: .4rem 0 0; line-height: 1.1; }
 .hhero p { font-size: clamp(1.05rem, 2vw, 1.5rem); margin: .2rem 0 0; color: #dfe5ef; }
 .hhero-avatar { position: absolute; right: 4%; bottom: -46px; width: min(400px, 34vw); z-index: 0; cursor: grab; }

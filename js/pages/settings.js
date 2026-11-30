@@ -102,7 +102,7 @@ function dangerPanel(panel) {
     try {
       await setDeactivated(true);
       clearSession();
-      const gg = gate(`<div class="gate-logo"><span class="logo-mark">P</span><span>Playerr</span></div><div class="gate-icon">💤</div><h1>Your account is deactivated</h1><p class="dim">Sign in with Sync again whenever you want to come back.</p><a class="btn primary" href="/index.html">OK</a>`);
+      const gg = gate(`<div class="gate-logo"><span class="logo-mark">P</span><span>layerr</span></div><div class="gate-icon">💤</div><h1>Your account is deactivated</h1><p class="dim">Sign in with Sync again whenever you want to come back.</p><a class="btn primary" href="/index.html">OK</a>`);
     } catch (e) { toast('Couldn’t deactivate: ' + e.message, { kind: 'bad' }); }
   };
   g.querySelector('#del').onclick = async () => {
