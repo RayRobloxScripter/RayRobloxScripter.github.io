@@ -9,6 +9,7 @@
 // can't be edited from the browser. Changes use atomic increments.
 import { r, val, update, onValue, increment, serverTimestamp } from './firebase.js';
 import { ME } from './auth.js';
+import { isAdmin } from './moderation.js';
 
 export const START = 100, EARN = 5, EARN_EVERY = 120000, DAILY = 50, DAILY_EVERY = 20 * 3600e3;
 export const REFUND_MIN = 500, REFUND_DAYS = 30;
@@ -39,8 +40,9 @@ export async function earnForPlaying() {
   await update(r(`wallet/${ME.pid}`), { bal: increment(EARN), earnAt: TS });
   return EARN;
 }
-export const dailyReady = () => !!wallet && (!wallet.dailyAt || Date.now() - wallet.dailyAt >= DAILY_EVERY);
-export const dailyIn = () => (wallet?.dailyAt ? Math.max(0, wallet.dailyAt + DAILY_EVERY - Date.now()) : 0);
+// sync (the admin) has no wait between daily bonuses — the database rules allow it too
+export const dailyReady = () => !!wallet && (isAdmin() || !wallet.dailyAt || Date.now() - wallet.dailyAt >= DAILY_EVERY);
+export const dailyIn = () => (!isAdmin() && wallet?.dailyAt ? Math.max(0, wallet.dailyAt + DAILY_EVERY - Date.now()) : 0);
 export async function claimDaily() {
   if (!dailyReady()) throw new Error('Your daily bonus isn’t ready yet.');
   await update(r(`wallet/${ME.pid}`), { bal: increment(DAILY), dailyAt: TS });
