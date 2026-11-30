@@ -14,6 +14,7 @@ import { roomCard } from '../core/cards.js';
 import { liveCount } from '../core/servers.js';
 import * as S from '../core/settings-store.js';
 import { isAdmin } from '../core/moderation.js';
+import { watchParty } from '../core/party.js';
 
 const page = $('#page'), qs = new URLSearchParams(location.search);
 const ROW = 30, ALL = 100;
@@ -35,6 +36,7 @@ async function main() {
       <a href="/friends.html" title="Friends"><span>👥</span><em>Friends</em><b class="badge hide" id="railReq"></b></a>
       <a href="/private.html" title="Private Rooms"><span>🔒</span><em>Private</em></a>
       <a href="/shop.html" title="Avatar Shop"><span>🪙</span><em id="railCoins">Shop</em></a>
+      <a href="#party" id="railParty" title="Party"><span>🎉</span><em>Party</em><b class="badge hide" id="railPartyN"></b></a>
       <a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}" title="Profile"><span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><em>Profile</em></a>
       <div class="grow"></div>
       ${isAdmin() ? '<a href="/mod.html" title="Moderation"><span>🛡️</span><em>Mod</em></a>' : ''}
@@ -61,6 +63,12 @@ async function main() {
       <section class="hsec"><div class="hsec-head"><h2>Popular rooms</h2><a href="/index.html?list=popular">See all ›</a></div><div class="hrow" id="pop">${spinner()}</div></section>
       <section class="hsec"><div class="hsec-head"><h2>New rooms</h2><a href="/index.html?list=new">See all ›</a></div><div class="hrow" id="new">${spinner()}</div></section>
     </div>`;
+  $('#railParty').onclick = e => { e.preventDefault(); dispatchEvent(new CustomEvent('playerr:party-toggle', { detail: { rail: true } })); };
+  if (!OFFLINE) watchParty(p => {
+    const n = p ? Object.keys(p.members || {}).length : 0, b = $('#railPartyN'), item = $('#railParty');
+    if (b) { b.textContent = n; b.classList.toggle('hide', !p); }
+    item?.classList.toggle('on', !!p);
+  });
   $('#hSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); if (v) location.href = '/index.html?q=' + encodeURIComponent(v); };
   rowArrows();
   // your character, spinning slowly (not on small phones, to save battery)

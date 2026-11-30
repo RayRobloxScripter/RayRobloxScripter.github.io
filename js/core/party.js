@@ -93,6 +93,9 @@ export function mountPartyWidget() {
   const panel = el('div', { class: 'party-panel hide', role: 'dialog', 'aria-label': 'Party' });
   document.body.append(fab, panel);
   fab.onclick = () => panel.classList.toggle('hide');
+  // anything else (like the Party item on Home's side rail) can open it too
+  addEventListener('playerr:party-toggle', e => { panel.classList.toggle('hide'); panel.classList.toggle('from-rail', !!e.detail?.rail); });
+  document.addEventListener('pointerdown', e => { if (!panel.classList.contains('hide') && !panel.contains(e.target) && !fab.contains(e.target) && !e.target.closest('#railParty')) panel.classList.add('hide'); });
   let chatUnsub = null, chatFor = null;
   const paint = p => {
     const n = p ? Object.keys(p.members || {}).length : 0;
