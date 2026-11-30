@@ -311,7 +311,7 @@ class Car {
   respawn(at) {
     const p = at || this.home;
     this.pos.copy(p.pos); this.yaw = p.yaw; this.vel.set(0, 0, 0); this.speed = 0; this.pitch = this.roll = this.wPitch = this.wRoll = this.yawRate = 0; this.onGround = true;
-    this.sinking = null;
+    this.sinking = null; this.target = null; this.awayT = 0;
     this.updateVisual(0);
   }
 }
@@ -355,6 +355,8 @@ export class Vehicles {
     for (const c of this.cars.values()) { const d = c.pos.distanceTo(pos); if (d < bd) { bd = d; best = c; } }
     return best;
   }
+  // really sinking: flagged AND below the water surface
+  underWater(car) { const lvl = this.world.water?.level; return !!car.sinking && lvl != null && car.pos.y < lvl; }
   nearPump(car) { return this.pumps.some(p => Math.hypot(p.x - car.pos.x, p.z - car.pos.z) < 7); }
   // the spot just outside a seat's door (world, on the ground or the water surface)
   doorSpot(car, seat) {
@@ -372,7 +374,8 @@ export class Vehicles {
     if (this.mine) return this.exit();
     const car = this.nearest(P.body.pos, 4.5);
     if (!car) return false;
-    if (car.sinking) { this.hud?.notify('That car is under water.'); return false; }
+    if (this.underWater(car)) { this.hud?.notify('That car is under water.'); return false; }
+    car.sinking = null;                                   // a stale flag on a car that's back on land
     const seat = !car.seats.driver ? 'driver' : !car.seats.passenger ? 'passenger' : null;
     if (!seat) { this.hud?.notify('This car is full.'); return false; }
     if (this.net && !(await this.net.claim(car, seat))) { this.hud?.notify('Someone just got in.'); return false; }
@@ -446,7 +449,7 @@ export class Vehicles {
       car.awayT = away ? (car.awayT || 0) + dt : 0;
       if (car.awayT >= 30) {
         car.awayT = 0; car.respawn(); car.body.repair(); car.fuel = 1; car.rv++; car.simByMe = false; car.target = null;
-        this.net?.repaired(car); this.net?.send(car, true);
+        this.net?.send(car, true); this.net?.repaired(car);          // position + 'not sinking' first, then the repair
       }
     }
     // me: getting in, sitting, getting out
@@ -496,7 +499,7 @@ export class Vehicles {
       W.splashes?.ring(x, lvl, z, 0.9 * Math.max(0.3, 1 - S.t / 10), 1.2, 0.7);
     }
     if (mine && S.t > 15 && !car.seats.driver && !car.seats.passenger) {
-      car.respawn(); car.body.repair(); car.rv++; car.simByMe = false; this.net?.repaired(car); this.net?.send(car, true);
+      car.respawn(); car.body.repair(); car.rv++; car.simByMe = false; car.target = null; car.awayT = 0; this.net?.send(car, true); this.net?.repaired(car);
     }
   }
   // pose other players who are sitting in cars (after the multiplayer update has placed them)
@@ -518,7 +521,8 @@ export class Vehicles {
     }
     const car = this.nearest(this.player.body.pos, 4.5);
     if (!car) return { inCar: false };
-    return { inCar: false, near: true, sunk: !!car.sinking, seatFree: car.sinking ? null : !car.seats.driver ? 'driver' : !car.seats.passenger ? 'passenger' : null };
+    const sunk = this.underWater(car);
+    return { inCar: false, near: true, sunk, seatFree: sunk ? null : !car.seats.driver ? 'driver' : !car.seats.passenger ? 'passenger' : null };
   }
   // R when out of gas: a tow truck brings your car to the nearest gas station with a little fuel
   tow() {

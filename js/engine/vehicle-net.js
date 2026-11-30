@@ -23,12 +23,19 @@ export class VehicleNet {
           seen[k] = now;
         }
         car.seats.driver = v.d || null; car.seats.passenger = v.ps || null;
+        let respawned = false;
         if (!car.rvSeen) { car.rvSeen = true; car.rv = v.rv || 0; }           // joining: dents already on their way
-        else if ((v.rv || 0) !== car.rv) { car.rv = v.rv || 0; car.body?.repair(); }
+        else if ((v.rv || 0) !== car.rv) { car.rv = v.rv || 0; car.body?.repair(); respawned = !v.d; }
+        // someone else brought the car back (repaired / respawned) while nobody drives it: their game wins, even if
+        // mine was still running it (e.g. my tab was in the background while it sank)
+        if (respawned && car.simByMe && v.d !== this.me.pid) { car.simByMe = false; car.sinking = null; car.awayT = 0; if (v.p) car.respawn({ pos: new THREE.Vector3(...v.p), yaw: v.r?.[0] || 0 }); }
         if (v.d === this.me.pid || (car.simByMe && !v.d)) return;          // my game is the truth for this car
         if (car.simByMe && v.d) car.simByMe = false;                       // someone else took the wheel
         if (v.hp != null && car.body) { car.body.health = v.hp; car.body.scuff(); }
-        if (v.sk && !car.sinking) car.sinking = { t: 0, fx: 0, remote: true }; else if (!v.sk) car.sinking = null;
+        // sinking only counts while the car really is under the water (an old "sinking" flag never sticks to a car
+        // that's back on land)
+        const lvl = this.vm.world.water?.level, under = v.p && lvl != null && v.p[1] < lvl;
+        if (v.sk && under && !car.sinking) car.sinking = { t: 0, fx: 0, remote: true }; else if (!v.sk || !under) car.sinking = null;
         if (v.p) car.target = { pos: new THREE.Vector3(...v.p), yaw: v.r?.[0] || 0, pitch: v.r?.[1] || 0, roll: v.r?.[2] || 0, speed: v.s || 0, steer: v.st || 0, fuel: v.f ?? 1 };
       }));
       this.unsubs.push(onChildAdded(r(`vehicles/${this.room}/${car.id}~d`), s => {
@@ -40,7 +47,7 @@ export class VehicleNet {
   // take a seat if it's free. The transaction is on the seat itself (vehicles/<room>/<car>/d or /ps), not the
   // whole car: the driver rewrites the car 10× a second, which made whole-car transactions keep failing.
   async claim(car, seat) {
-    if (car.sinking) return false;
+    if (this.vm.underWater?.(car)) return false;
     const key = seat === 'driver' ? 'd' : 'ps', me = this.me.pid, path = `vehicles/${this.room}/${car.id}`;
     await update(r(path), { t: Date.now() }).catch(() => {});             // make sure the car exists in the database
     const res = await runTransaction(r(`${path}/${key}`), v => (v && v !== me ? undefined : me)).catch(e => { console.warn('[Playerr] seat', e); return null; });
