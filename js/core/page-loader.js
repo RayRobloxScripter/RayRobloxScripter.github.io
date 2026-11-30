@@ -17,6 +17,7 @@ async function mountAvatar() {
     const { avatarPreview } = await import('./avatar-preview.js');
     st.avatar = avatarPreview(host, { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') }, { spin: false, facing: 0.25 });
     await st.avatar.ready;
+    if (st.done) st.avatar.pause(true);              // the page finished first: don't keep drawing it
     if (!st.failed) st.avatar.emote('dance');
     host.classList.add('in');
   } catch (e) { console.warn('[Playerr] loader avatar', e); }
@@ -34,7 +35,8 @@ export function pageDone() { st.mainDone = true; }
 export function pageFail(err) {
   if (st.done || st.failed) return;
   st.failed = true;
-  const l = loaderEl(); if (!l) return;
+  const l = loaderEl();
+  if (!l) { st.failed = false; return document.addEventListener('DOMContentLoaded', () => pageFail(err), { once: true }); }
   l.classList.remove('pl-out'); document.documentElement.classList.add('pl-wait');
   l.classList.add('pl-sad');
   document.getElementById('plText').textContent = 'Uh oh…';
@@ -62,7 +64,8 @@ function finish() {
   st.done = true; window.__plReady = true; clearTimeout(window.__plFallback);
   const l = loaderEl();
   document.documentElement.classList.remove('pl-wait');
-  l?.classList.add('pl-out');
+  if (l) l.classList.add('pl-out');
+  else document.addEventListener('DOMContentLoaded', () => loaderEl()?.classList.add('pl-out'), { once: true });   // finished before the loader was even added
   setTimeout(() => { if (st.done && !l?.classList.contains('pl-leaving')) st.avatar?.pause(true); }, 600);   // stop drawing it while hidden
 }
 function tick() {

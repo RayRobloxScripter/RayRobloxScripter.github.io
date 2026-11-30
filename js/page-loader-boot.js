@@ -7,7 +7,7 @@
   var add = function () {
     if (document.getElementById('pageLoader')) return;
     var d = document.createElement('div');
-    d.id = 'pageLoader'; d.className = 'pl';
+    d.id = 'pageLoader'; d.className = window.__plReady ? 'pl pl-out' : 'pl';   // the page may already be done (e.g. the sign-in screen)
     d.setAttribute('role', 'status'); d.setAttribute('aria-live', 'polite');
     d.innerHTML = '<div class="pl-glow"></div>' +
       '<div class="pl-stage"><div class="pl-avatar" id="plAvatar"></div><div class="pl-spot"></div><div class="pl-floor"></div></div>' +
