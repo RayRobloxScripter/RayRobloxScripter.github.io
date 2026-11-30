@@ -9,6 +9,7 @@ import { compressImage } from '../core/images.js';
 import { val } from '../core/firebase.js';
 import { liveCount } from '../core/servers.js';
 import { reportDialog } from '../core/moderation.js';
+import { listPasses, myPassesIn, buyPassFlow, fmtCoins } from '../core/passes.js';
 
 const page = $('#page'), id = new URLSearchParams(location.search).get('id');
 
@@ -31,6 +32,7 @@ async function main() {
         <div class="row" style="margin-top:.8rem"><button class="btn ghost" id="like">👍 Like</button>${mine ? `<a class="btn ghost" href="/studio.html?room=${id}">Edit in Studio</a>` : ''}<button class="btn ghost" id="share">Share</button><button class="btn ghost" id="copyScript">📋 Copy script</button>${mine ? '' : '<button class="btn ghost" id="reportRoom" title="Report this room">🚩 Report</button>'}<a class="btn ghost" href="/private.html?rk=${encodeURIComponent(id)}">🔒 Private room</a></div>
         ${rm.hidden ? '<p class="dim small">Only you can see this room while your account is deactivated.</p>' : rm.public === false ? '<p class="dim small">🔒 Private — only you can see this room.</p>' : ''}
       </div></div>
+    <section class="section" id="passSec" style="display:none"><div class="section-head"><h2>Game passes</h2><span class="dim small">Bought with coins · perks work in this room</span></div><div class="pass-grid" id="passGrid"></div></section>
     <section class="section"><h2>About</h2><p class="dim" style="white-space:pre-wrap">${esc(rm.desc || 'No description yet.')}</p><p class="dim small">Updated ${timeAgo(rm.updatedAt)} · Created ${new Date(rm.createdAt).toLocaleDateString()}</p></section>
     <section class="section"><div class="section-head"><h2>Photos</h2><span class="dim small">Share screenshots from this room</span></div><div class="photos" id="ph">${spinner()}</div></section>`;
   const likeBtn = $('#like');
@@ -45,7 +47,25 @@ async function main() {
     try { await navigator.clipboard.writeText(code); toast('Script copied — paste it into your room in Studio', { kind: 'good' }); }
     catch { modal({ title: 'Room script', body: el('textarea', { class: 'input', rows: 16, style: { width: '100%', fontFamily: 'monospace' } }, code), wide: true, actions: [{ label: 'Close' }] }); }
   };
+  renderPasses(rm);
   renderPhotos(rm);
+}
+async function renderPasses(rm) {
+  const list = (await listPasses(id).catch(() => [])).filter(p => !p.removed);
+  if (!list.length) return;
+  const mine = await myPassesIn(id).catch(() => new Set());
+  $('#passSec').style.display = '';
+  const g = $('#passGrid'); g.innerHTML = '';
+  for (const p of list) {
+    const c = el('div', { class: 'pass-card' });
+    const own = rm.owner === ME.pid || mine.has(p.id);
+    c.innerHTML = `<div class="pc-top"><div class="buy-icon" style="background:linear-gradient(135deg,var(--acc),var(--acc2))">${esc(p.icon || '🎟️')}</div><div><b>${esc(p.name)}</b><div class="pc-price">🪙 ${fmtCoins(p.price)}</div></div></div>
+      <ul>${p.perks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const b = el('button', { class: 'btn ' + (own ? 'ghost' : 'primary') }, own ? (rm.owner === ME.pid ? 'Your pass' : 'Owned ✓') : `Buy · 🪙 ${fmtCoins(p.price)}`);
+    b.disabled = own;
+    b.onclick = async () => { if (await buyPassFlow({ ...rm, id }, p)) { b.textContent = 'Owned ✓'; b.disabled = true; b.className = 'btn ghost'; } };
+    c.append(b); g.append(c);
+  }
 }
 
 async function renderPhotos(rm) {

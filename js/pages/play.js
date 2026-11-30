@@ -21,6 +21,9 @@ import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Npcs } from '../engine/npcs.js';
 import { gameData } from '../core/gamedata.js';
+import { watchWallet, earnForPlaying, EARN_EVERY } from '../core/wallet.js';
+import { listPasses, myPassesIn, buyPassFlow } from '../core/passes.js';
+import { partyPlaying, followLeader } from '../core/party.js';
 import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
 import { listFriends } from '../core/friends.js';
 import { reportDialog } from '../core/moderation.js';
@@ -59,7 +62,7 @@ async function main() {
   document.title = src.name + ' · Playerr';
   $('#loadName').textContent = src.name; $('#loadDesc').textContent = src.desc || '';
   if (src.thumb) $('#loading').style.backgroundImage = `url("${src.thumb}")`; else if (src.gradient) $('#loading').style.background = src.gradient;
-  const avatar = { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') };
+  const avatar = S.myAvatar();
   const charLoad = preload(avatar.m).catch(e => console.warn('[Playerr] character load', e));
   const canvas = $('#view');
   const world = new World(canvas, src.def, { mode: 'play' });
@@ -139,11 +142,34 @@ async function main() {
     setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
     addEventListener('pagehide', () => { mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
     watchInvites(inv => hud.invite(inv));
+    // parties: the leader shares this game (and server) with the party; members get asked to follow
+    partyPlaying(linkFor(src.room ? src.room.id : src.key, sid), src.name);
+    followLeader();
   }
   // NPCs that scripts control (moved by the host, shown to everyone)
   scripts.h.npcs = npcs;
   // saved data for this game (on this device when testing / offline)
-  scripts.h.data = gameData(src.room ? src.room.id : src.key, ME, { local: OFFLINE || !!src.test });
+  const dataImpl = gameData(src.room ? src.room.id : src.key, ME, { local: OFFLINE || !!src.test });
+  // game passes for this room (only player-made rooms have them)
+  let passList = [];
+  const sendPasses = bought => scripts.post({ t: 'passes', list: passList, bought });
+  const loadPasses = async () => {
+    if (!src.room || OFFLINE || src.test) return;
+    const [all, mine] = await Promise.all([listPasses(src.room.id), myPassesIn(src.room.id)]);
+    passList = all.filter(p => !p.removed).map(p => ({ id: p.id, name: p.name, icon: p.icon, price: p.price, perks: p.perks, owned: src.room.owner === ME.pid || mine.has(p.id) }));
+  };
+  const passReady = loadPasses().catch(e => console.warn('[Playerr] passes', e.message));
+  scripts.h.data = async m => {
+    if (m.op !== 'passPrompt') return dataImpl(m);
+    await passReady;
+    const p = passList.find(x => x.id === m.key || x.name === m.key);
+    if (!p) throw new Error('There’s no game pass called “' + m.key + '”');
+    if (p.owned) return true;
+    input.enabled = false; if (input.locked) document.exitPointerLock();
+    const ok = await buyPassFlow({ ...src.room }, { ...p }).finally(() => { input.enabled = true; });
+    if (ok) { p.owned = true; sendPasses(p.id); }
+    return ok;
+  };
   scripts.h.setNames = on => { if (mp) mp.hideNames = !on; };
   // what scripts see of the server (one-player stand-in when testing / offline)
   const meInfo = { id: ME.pid || 'me', name: ME.profile.username };
@@ -163,6 +189,7 @@ async function main() {
     serverOp: op => { if (op === 'lock' || op === 'unlock') meta.locked = op === 'lock'; },
   };
   scripts.start(src.def.script);
+  passReady.then(() => sendPasses());
   // removed by the room / server owner: leave immediately
   const kicked = () => {
     mp?.stop(); chat?.stop(); channel?.stop(); scripts.stop(); setPlaying(null); input.enabled = false;
@@ -175,6 +202,11 @@ async function main() {
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
   hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta });
   if (hud.later) setTimeout(() => hud.notify(hud.later, 5), 1500);
+  // Playerr pays 🪙 5 for every 2 minutes in a game (not when testing)
+  if (!OFFLINE && !src.test) {
+    watchWallet(() => {});
+    setInterval(async () => { if (document.hidden) return; try { if (await earnForPlaying()) hud.notify('🪙 +5 for playing', 3); } catch (e) { console.warn('[Playerr] coins', e.message); } }, EARN_EVERY);
+  }
   // remember it for Home → Continue playing
   if (!src.test) try {
     const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
@@ -451,8 +483,14 @@ function settingsTab(body, c) {
     const key = i.id.slice(2), v = i.type === 'checkbox' ? i.checked : i.type === 'range' ? Number(i.value) : i.value;
     S.set(key, v);
     if (key === 'exposure') c.world.renderer.applySettings();
-    if (key === 'quality') toast('Rejoin the room to use the new graphics quality.', { actions: [{ label: 'Rejoin now', primary: true, onClick: () => location.reload() }] });
+    if (key === 'quality') toast('Rejoin the room to use the new graphics quality.', { actions: [{ label: 'Rejoin now', primary: true, onClick: () => rejoin(c) }] });
   });
+}
+// rejoin the same server (if it's full by then, the normal join finds another one)
+function rejoin(c) {
+  const u = new URL(location.href), sid = c.sid?.();
+  if (sid) u.searchParams.set('server', sid);
+  location.href = u.pathname + u.search;
 }
 function helpTab(body) {
   body.innerHTML = isMobile()

@@ -67,3 +67,6 @@ html:not(.is-mobile) .mobile-only { display: none; }
 .palette button span { font-size: 1.4rem; }
 .palette button:hover { background: rgba(79,140,255,.18); }
 .rtabs .copy-btn { margin-left: auto; font-size: .78rem; opacity: .8; }
+.pp-item { margin: .3rem .7rem; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.03); }
+.rtabs button { padding: .6rem .3rem; }
+.tc-people { display: flex; gap: -4px; } .tc-people .pfp { width: 26px; height: 26px; font-size: .62rem; border: 2px solid var(--bg); margin-left: -6px; }

@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { asset, assetBackup } from '../core/config.js';
+import { SKINS, applyFinish, addAccessories, updateAccessories } from './skins.js';
 
 export const AVATARS = {
   soldier: { label: 'Vanguard', file: 'models/gltf/Soldier.glb' },
@@ -151,7 +152,9 @@ function emoteClip(id, model) {
 export const preload =(model = 'soldier') => Promise.all([base(model), locomotion()]);
 
 export class Character {
-  constructor({ m = 'soldier', c = '#ffffff', h = 1 } = {}) {
+  constructor({ m = 'soldier', c = '#ffffff', h = 1, s = '' } = {}) {
+    if (SKINS[s]) m = SKINS[s].m;                   // a shop avatar is built on one of the base characters
+    this.skin = SKINS[s] ? s : null;
     this.cfg = { m: AVATARS[m] ? m : 'soldier', c, h: (Number(h) || 1) * (AVATARS[AVATARS[m] ? m : 'soldier'].height || 1) };
     this.root = new THREE.Group(); this.root.name = 'Character';
     this.state = 'idle'; this.ready = this.init();
@@ -179,6 +182,7 @@ export class Character {
     }
     this.model = model; this.root.add(model);
     this.tint(this.cfg.c);
+    if (this.skin) { applyFinish(model, SKINS[this.skin].finish); addAccessories(this, this.skin); }
     this.mixer = new THREE.AnimationMixer(model);
     this.actions = {};
     for (const [n, clip] of Object.entries(clips)) { const a = this.mixer.clipAction(clip); a.enabled = true; a.setEffectiveWeight(n === 'idle' ? 1 : 0); a.play(); this.actions[n] = a; }
@@ -209,6 +213,7 @@ export class Character {
     this.actions.walk.timeScale = THREE.MathUtils.clamp(speed / 1.6, 0.6, 2.2);
     this.actions.run.timeScale = THREE.MathUtils.clamp(speed / 5.6, 0.7, 1.6) * (swimming ? 0.6 : 1);
     this.mixer.update(dt);
+    if (this.acc) updateAccessories(this, dt);
   }
   // play an emote by id ('dance', 'nod', 'shake', 'sad', 'sneak'); stops when the character moves
   async emote(id = 'dance') {

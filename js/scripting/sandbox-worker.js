@@ -46,6 +46,9 @@ const board = name => Object.freeze({
   mine: () => ask('boardMine', { board: String(name) }),
   top: (n = 10, lowFirst = false) => ask('boardTop', { board: String(name), n: Math.min(100, Math.max(1, n)), low: !!lowFirst }),
 });
+// game passes in this room (the game tells us which ones this player owns)
+let passList = []; const passHandlers = [];
+const findPass = k => passList.find(p => p.id === k || p.name === k);
 const pub = p => ({ id: p.id, name: p.name, position: asVec(p.pos || [0, 0, 0]), isHost: roster[0]?.id === p.id, isMe: p.id === me.id });
 let tweenSeq = 0; const tweenDone = new Map();
 const toArr = v => Array.isArray(v) ? v.slice(0, 3).map(Number) : v && typeof v === 'object' ? [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0] : null;
@@ -142,6 +145,13 @@ const game = {
   },
   // show or hide other players' name tags on your screen (e.g. hide them from the seeker)
   showNametags(on = true) { send({ t: 'ui', op: 'names', v: !!on }); },
+  // ---- game passes (bought with coins; your script gives the perks) ----
+  passes: Object.freeze({
+    list: () => passList.map(p => ({ ...p, perks: [...(p.perks || [])] })),
+    owns: k => !!findPass(String(k))?.owned,                 // game.passes.owns('VIP')
+    prompt: k => ask('passPrompt', { key: String(k) }),       // opens the buy dialog → true if they bought it
+  }),
+  onPassBought(fn) { passHandlers.push(fn); },
   // ---- saved data: kept for each player in this game, even after they leave ----
   data: Object.freeze({
     load: (key, fallback = null) => ask('load', { key: String(key) }).then(v => (v === null || v === undefined ? fallback : v)),
@@ -233,6 +243,7 @@ self.onmessage = e => {
     shared.set(m.k, m.v);
     if (old !== now) { fire(sharedHandlers.get(m.k), m.v); fire(sharedHandlers.get('*'), m.k, m.v); }
   }
+  else if (m.t === 'passes') { passList = m.list || []; if (m.bought) { const p = findPass(m.bought); if (p) fire(passHandlers, { ...p }); } }
   else if (m.t === 'dataRes') { const w = dataWaits.get(m.req); dataWaits.delete(m.req); if (w) m.ok ? w.res(m.value) : w.rej(new Error(m.error || 'Saving failed')); }
   else if (m.t === 'npcArrived') { npcWaits.get(m.seq)?.(m.ok); npcWaits.delete(m.seq); }
   else if (m.t === 'event') fire(eventHandlers.get(m.name), m.data, m.from || {});

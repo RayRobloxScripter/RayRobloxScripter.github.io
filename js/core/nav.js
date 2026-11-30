@@ -4,6 +4,8 @@ import { ME, signOut } from './auth.js';
 import { watchRequests, accept, decline } from './friends.js';
 import { watchInvites, dismissInvite } from './servers.js';
 import { ADMINS } from './moderation.js';
+import { watchWallet, fmtCoins } from './wallet.js';
+import { mountPartyWidget } from './party.js';
 import * as S from './settings-store.js';
 
 export function renderNav(active = '') {
@@ -18,8 +20,10 @@ export function renderNav(active = '') {
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}">Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}">Friends <b class="badge hide" id="reqBadge"></b></a>
       <a href="/private.html" class="${active === 'private' ? 'on' : ''}">Private Rooms</a>
+      <a href="/shop.html" class="${active === 'shop' ? 'on' : ''}">Shop</a>
     </nav>
     <form class="search" id="navSearch" role="search"><input name="q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off"></form>
+    <a class="coin-pill" href="/shop.html" id="coinPill" title="Your coins — open the Avatar Shop">🪙 <span>…</span></a>
     <div class="me" id="meBtn" tabindex="0" role="button" aria-label="Account menu">
       <span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><span class="me-name">${esc(name)}</span>
     </div>`;
@@ -42,9 +46,9 @@ export function renderNav(active = '') {
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}"><span>🛠️</span>Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}"><span>👥</span>Friends</a>
       <a href="/private.html" class="${active === 'private' ? 'on' : ''}"><span>🔒</span>Private</a>
-      <a href="/settings.html" class="${active === 'settings' ? 'on' : ''}"><span>⚙️</span>Settings</a>` }));
+      <a href="/shop.html" class="${active === 'shop' ? 'on' : ''}"><span>🪙</span>Shop</a>` }));
   }
-  if (ME && !ME.offline) { watchIncoming(); watchGameInvites(); }
+  if (ME && !ME.offline) { mountPartyWidget(); watchIncoming(); watchGameInvites(); watchWallet(w => document.querySelectorAll('#coinPill span, #railCoins').forEach(e => { e.textContent = fmtCoins(w.bal); })); }
   // fetch the other menu pages ahead of time, so switching is instant (not the game or Studio — those are heavy)
   if (!document.querySelector('script[type=speculationrules]') && HTMLScriptElement.supports?.('speculationrules')) {
     const sr = document.createElement('script'); sr.type = 'speculationrules';

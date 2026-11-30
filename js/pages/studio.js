@@ -2,7 +2,7 @@
 import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
-import { $, el, esc, toast, modal, confirmBox, spinner, timeAgo, fmtCount } from '../core/ui.js';
+import { $, el, esc, toast, modal, confirmBox, spinner, timeAgo, fmtCount, avatarColor, initials } from '../core/ui.js';
 import * as S from '../core/settings-store.js';
 import { applyDeviceClass, isMobile } from '../core/device.js';
 import { renderNav } from '../core/nav.js';
@@ -13,6 +13,9 @@ import { Editor } from '../studio/editor.js';
 import { explorer, properties, worldPanel } from '../studio/panels.js';
 import { codePanel } from '../studio/code.js';
 import { PRESETS } from '../studio/presets.js';
+import { passesPanel } from '../studio/passes-panel.js';
+import { TeamCreate, listCollaborators, addCollaborator, removeCollaborator, sharedWithMe, isCollaborator } from '../studio/teamcreate.js';
+import { listFriends } from '../core/friends.js';
 
 const qs = new URLSearchParams(location.search);
 const app = $('#app');
@@ -32,7 +35,8 @@ async function dashboard() {
     <section class="section"><div class="section-head"><h2>Start from a game template</h2><span class="dim small">Complete games with full scripts you can change</span></div><div class="tpl-grid" id="games"></div></section>
     <section class="section"><div class="section-head"><h2>Start a new room</h2></div><div class="tpl-grid" id="tpls"></div></section>
     <section class="section"><div class="section-head"><h2>Start from a Playerr world</h2><span class="dim small">Make your own version of a premade world</span></div><div class="tpl-grid" id="pre"></div></section>
-    <section class="section"><div class="section-head"><h2>My rooms</h2></div><div class="grid" id="mine">${spinner()}</div></section></main>`;
+    <section class="section"><div class="section-head"><h2>My rooms</h2></div><div class="grid" id="mine">${spinner()}</div></section>
+    <section class="section" id="sharedSec" style="display:none"><div class="section-head"><h2>Shared with me</h2><span class="dim small">Rooms you were added to with Team Create</span></div><div class="grid" id="shared"></div></section></main>`;
   renderNav('create');
   const card = (t, href, img) => {
     const c = el('a', { class: 'tpl', href });
@@ -43,6 +47,12 @@ async function dashboard() {
   TEMPLATES.forEach(t => $('#tpls').append(card(t, '/studio.html?new=' + t.id)));
   PREMADE.forEach(w => $('#pre').append(card(w, '/studio.html?copy=' + w.id, thumbFor(w.id))));
   if (OFFLINE) { $('#mine').innerHTML = '<div class="empty">Sign in to save rooms.</div>'; return; }
+  sharedWithMe().then(async ids => {
+    const rooms = (await Promise.all(ids.map(id => getRoom(id).catch(() => null)))).filter(Boolean);
+    if (!rooms.length) return;
+    $('#sharedSec').style.display = '';
+    rooms.forEach(rm => { const c = el('div', { class: 'rcard' }); c.innerHTML = `<div class="rthumb" style="background-image:url('${esc(rm.thumb || '')}')"></div><div class="rbody"><div class="rname">${esc(rm.name)}</div><div class="rmeta"><span>by ${esc(rm.ownerName)}</span></div><div class="row" style="margin-top:.5rem"><a class="btn sm primary" href="/studio.html?room=${rm.id}">Edit together</a></div></div>`; $('#shared').append(c); });
+  }).catch(() => {});
   const rooms = await byOwner(ME.pid).catch(() => []);
   const mine = $('#mine'); mine.innerHTML = '';
   if (!rooms.length) mine.innerHTML = '<div class="empty">You haven’t made any rooms yet. Pick a template above to start.</div>';
@@ -68,7 +78,7 @@ async function openEditor() {
     if (roomId) {
       const room = await getRoom(roomId);
       if (!room) throw new Error('That room doesn’t exist.');
-      if (room.owner !== ME.pid) throw new Error('You can only edit your own rooms.');
+      if (room.owner !== ME.pid && !(await isCollaborator(roomId))) throw new Error('You can only edit your own rooms, or rooms you were added to with Team Create.');
       const data = await getRoomData(roomId);
       meta = { name: room.name, desc: room.desc, public: room.public !== false, maxPlayers: room.maxPlayers || 20, thumb: room.thumb };
       def = data || { base: 'baseplate', parts: [] }; script = data?.script || '';
@@ -89,6 +99,7 @@ async function openEditor() {
     <div class="st-bar">
       <a class="brand" href="/studio.html" title="Back to Create"><span class="logo-mark">P</span></a>
       <div class="st-title" id="title" title="Rename">${esc(meta.name)}</div>
+      <div class="tc-people" id="tcPeople"></div><button class="tool" id="tTeam" title="Team Create: build together"><span>👥</span>Team</button>
       <div class="sep"></div>
       <button class="tool mobile-only" id="tLeft"><span>☰</span>Explorer</button>
       <button class="tool on" data-mode="select"><span>↖</span>Select</button>
@@ -108,7 +119,7 @@ async function openEditor() {
     <div class="st-main" id="main">
       <aside class="panel" id="pLeft"></aside>
       <div class="viewport" id="vp"><canvas id="cv"></canvas><div class="vp-hint" id="hint">${isMobile() ? 'Drag to orbit · pinch to zoom · tap a part to select' : 'Right-drag to orbit · Shift-drag / middle to pan · WASD QE to fly · 1–4 tools · Ctrl+D duplicate · F focus'}</div></div>
-      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
+      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button><button data-r="passes">Passes</button></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rPasses" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
     </div></div>`;
   const loadingGate = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Building your world…')}<div class="dim small" id="lstep"></div></div>` }); document.body.append(loadingGate);
   const ed = new Editor($('#cv'), def);
@@ -124,6 +135,7 @@ async function openEditor() {
     });
   };
   mountPanels();
+  const passes = passesPanel($('#rPasses'), () => roomId);
   const code = codePanel($('#rScript'), { get: () => script, set: v => { script = v; }, onChange: () => { ed.dirty = true; } });
   // right panel tabs
   // only the panel's own tabs (the Script panel has its own Script / Script Help / API tabs inside it)
@@ -132,7 +144,8 @@ async function openEditor() {
     topTabs.forEach(x => x.classList.toggle('on', x === b));
     $('#main').classList.remove('code-full');
     if (b.dataset.r === 'script') $('#rScript').querySelector('.rtabs button[data-t="code"]')?.click();
-    ['props', 'world', 'script'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
+    ['props', 'world', 'script', 'passes'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
+    if (b.dataset.r === 'passes') passes.refresh();
     $('#main').classList.toggle('code-open', b.dataset.r === 'script');
     dispatchEvent(new Event('resize'));
   });
@@ -174,6 +187,41 @@ async function openEditor() {
     else if (e.key === 'f' || e.key === 'F') ed.focusSelected();
     else if (!mod && ['1', '2', '3', '4'].includes(e.key)) setMode(['select', 'translate', 'rotate', 'scale'][e.key - 1]);
   });
+  // Team Create: live editing with collaborators
+  let tc = null, people = [];
+  const paintPeople = () => { const box = $('#tcPeople'); box.innerHTML = people.filter(p => p.pid !== ME.pid).map(p => `<span class="pfp" title="${esc(p.n)} is editing" style="background:${esc(p.c)}">${esc(initials(p.n))}</span>`).join(''); };
+  const startTeam = () => { if (tc || !roomId || OFFLINE) return; tc = new TeamCreate(ed, roomId, { onPeople: l => { people = l; paintPeople(); } }); tc.start(); };
+  startTeam();
+  addEventListener('pagehide', () => tc?.stop());
+  $('#tTeam').onclick = () => teamDialog();
+  async function teamDialog() {
+    if (OFFLINE) return toast('Sign in to build with friends.');
+    if (!roomId) return toast('Publish your room first, then you can add collaborators.');
+    const room = await getRoom(roomId), mine = room.owner === ME.pid;
+    const body = el('div', { html: spinner() });
+    modal({ title: '👥 Team Create', body, actions: [{ label: 'Done' }] });
+    const [collab, friends] = await Promise.all([listCollaborators(roomId), mine ? listFriends().catch(() => []) : []]);
+    body.innerHTML = `<p class="dim small" style="margin-top:0">Collaborators can open this room in Studio and edit it with you, live. Everyone sees each other’s changes, cameras and selections.</p>
+      <div class="dim small" style="font-weight:700;margin:.6rem 0 .3rem">Editing now</div><div id="tcNow" class="dim small">${people.length ? people.map(p => esc(p.n)).join(', ') : 'Just you'}</div>
+      <div class="dim small" style="font-weight:700;margin:.9rem 0 .3rem">Collaborators</div><div id="tcList" class="flist"></div>`;
+    const list = body.querySelector('#tcList');
+    const paint = () => {
+      list.innerHTML = '';
+      const ids = Object.keys(collab);
+      if (!ids.length) list.innerHTML = '<div class="dim small">Nobody yet.</div>';
+      for (const pid of ids) {
+        const row = el('div', { class: 'frow', html: `<span class="pfp" style="background:${avatarColor(pid)}">${esc(initials(collab[pid]))}</span><div class="grow"><div class="fname">${esc(collab[pid])}</div></div>` });
+        if (mine) { const b = el('button', { class: 'btn sm ghost' }, 'Remove'); b.onclick = async () => { await removeCollaborator(roomId, pid); delete collab[pid]; paint(); }; row.append(b); }
+        list.append(row);
+      }
+      if (mine) for (const f of friends.filter(f => !collab[f.pid])) {
+        const row = el('div', { class: 'frow', html: `<span class="pfp" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}</span><div class="grow"><div class="fname">${esc(f.username)}</div><div class="fsub">Friend</div></div>` });
+        const b = el('button', { class: 'btn sm primary' }, 'Add'); b.onclick = async () => { await addCollaborator(roomId, f.pid, f.username); collab[f.pid] = f.username; toast(`${f.username} can now edit this room`); paint(); }; row.append(b);
+        list.append(row);
+      }
+    };
+    paint();
+  }
   // title rename
   $('#title').onclick = () => publishDialog(false);
 
@@ -205,7 +253,7 @@ async function openEditor() {
       try {
         meta.thumb = thumb() || meta.thumb;
         roomId = await saveRoom(roomId, meta, worldData(), script);
-        history.replaceState(null, '', '/studio.html?room=' + roomId);
+        history.replaceState(null, '', '/studio.html?room=' + roomId); startTeam();
         ed.dirty = false; localStorage.removeItem(draftKey);
         toast(meta.public ? 'Published! Anyone can play it now.' : 'Saved as a private room.', { kind: 'good', actions: [{ label: 'View room', primary: true, onClick: () => open('/room.html?id=' + roomId, '_blank') }] });
       } catch (e) { toast('Couldn’t publish: ' + e.message, { kind: 'bad' }); btn.disabled = false; return false; }

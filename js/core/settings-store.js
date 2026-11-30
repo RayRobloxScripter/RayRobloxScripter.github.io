@@ -17,6 +17,7 @@ const opt = (...pairs) => pairs.map(p => (Array.isArray(p) ? { v: p[0], l: p[1] 
 export const SETTINGS = [
   // Avatar
   { key: 'avatarModel', cat: 'avatar', kind: 'select', def: 'soldier', label: 'Character', options: opt(['soldier', 'Vanguard (realistic armour)'], ['michelle', 'Michelle'], ['avatar', 'Riley (realistic)'], ['vegas', 'Big Vegas'], ['clown', 'Clown'], ['goblin', 'Goblin'], ['xbot', 'X Bot']) },
+  { key: 'avatarSkin', cat: 'hidden', kind: 'text', def: '', label: 'Equipped shop avatar' },   // set from the Avatar Shop
   { key: 'avatarTint', cat: 'avatar', kind: 'color', def: '#ffffff', label: 'Outfit tint' },
   { key: 'avatarHeight', cat: 'avatar', kind: 'range', def: 1.0, min: 0.85, max: 1.15, step: 0.01, label: 'Height', fmt: v => Math.round(v * 180) + ' cm' },
   // Performance
@@ -107,6 +108,8 @@ export function load() {
   return cache;
 }
 export const get = key => load()[key];
+// my avatar as the game shares it: character, tint, height and the equipped shop avatar (skin)
+export const myAvatar = () => { const v = load(); return { m: v.avatarModel, c: v.avatarTint, h: v.avatarHeight, ...(v.avatarSkin ? { s: v.avatarSkin } : {}) }; };
 export function setMany(obj, { silent } = {}) {
   load(); Object.assign(cache, obj);
   try { localStorage.setItem(LS_KEY, JSON.stringify(cache)); } catch {}

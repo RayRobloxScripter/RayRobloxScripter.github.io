@@ -42,14 +42,14 @@ export async function saveRoom(id, meta, world, script) {
   const now = Date.now();
   const listing = {
     name: meta.name.slice(0, 50), nameLower: meta.name.toLowerCase().slice(0, 50), desc: (meta.desc || '').slice(0, 1000),
-    owner: ME.pid, ownerName: ME.profile.username, public: meta.public !== false, thumb: meta.thumb || existing?.thumb || null,
+    owner: existing?.owner || ME.pid, ownerName: existing?.ownerName || ME.profile.username, editor: ME.pid, public: meta.public !== false, thumb: meta.thumb || existing?.thumb || null,
     base: world.base || 'baseplate', updatedAt: now, createdAt: existing?.createdAt || now, visits: existing?.visits || 0, likes: existing?.likes || 0,
     maxPlayers: Math.min(30, Math.max(1, Number(meta.maxPlayers) || 20)),
   };
   if (existing) for (const k of ['visits', 'likes', 'createdAt']) delete listing[k];
   await update(r(''), {
     ...Object.fromEntries(Object.entries(listing).map(([k, v]) => [`rooms/${id}/${k}`, v])),
-    [`roomData/${id}`]: { owner: ME.pid, json: JSON.stringify(world), script: script || '', at: now },
+    [`roomData/${id}`]: { owner: existing?.owner || ME.pid, editor: ME.pid, json: JSON.stringify(world), script: script || '', at: now },
   });
   return id;
 }

@@ -181,7 +181,7 @@ export async function setUsername(name) {
     [`usernames/${lower}`]: ME.pid,
     [`${p}/username`]: name, [`${p}/usernameLower`]: lower,
     [`${p}/createdAt`]: ME.profile?.createdAt || Date.now(),
-    [`${p}/avatar`]: ME.profile?.avatar || { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') },
+    [`${p}/avatar`]: ME.profile?.avatar || S.myAvatar(),
     [`${p}/prefs`]: S.publicPrefs(),
   };
   if (old && old !== lower) up[`usernames/${old}`] = null;
@@ -277,7 +277,7 @@ function pushSettingsSoon() {
     const t = Date.now(); localStorage.setItem('playerr.settings.t', t);
     try {
       await set(r(`users/${ME.acc}/settings`), { ...S.load(), _t: t });
-      await update(r(`profiles/${ME.pid}`), { prefs: S.publicPrefs(), avatar: { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') } });
+      await update(r(`profiles/${ME.pid}`), { prefs: S.publicPrefs(), avatar: S.myAvatar() });
     } catch (e) { console.warn('[Playerr] settings sync failed', e); }
   }, 900);
 }

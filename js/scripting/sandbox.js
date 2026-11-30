@@ -142,6 +142,10 @@ Multiplayer (everyone in this server runs the same script; let the host run the 
   game.isHost · game.onBecomeHost(fn) · game.onPlayerJoin(p => …) · game.onPlayerLeave(p => …)
   game.shared.set('phase', 'seek') · game.shared.get('phase') · game.shared.onChange('phase', v => …)   // same for everyone
   game.broadcast('found', { id }) · game.on('found', (data, from) => …)                                  // events to everyone
+Game passes (made in Studio → Passes; players buy them with coins and you get 90%):
+  if (game.passes.owns('VIP')) game.player.setSpeed(24)      // give the perks
+  game.passes.list() → [{ id, name, price, perks, owned }] · await game.passes.prompt('VIP') → true if they bought it
+  game.onPassBought(pass => { … })                            // right after someone buys one in the game
 Saved data (kept for each player in this game, even after they leave — use await):
   const coins = await game.data.load('coins', 0) · await game.data.save('coins', coins + 1) · await game.data.increment('wins') · game.data.remove('key')
   values can be numbers, text, lists or objects (up to about 4 KB each)

@@ -35,7 +35,7 @@ function show(cat) {
   preview = null;
   if (cat === 'account') return accountPanel(panel);
   if (cat === 'danger') return dangerPanel(panel);
-  if (cat === 'avatar') { const v = el('div', { class: 'avatar-view', style: { maxWidth: '320px', marginBottom: '1rem' } }); panel.append(v); preview = avatarPreview(v, { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') }); }
+  if (cat === 'avatar') { const v = el('div', { class: 'avatar-view', style: { maxWidth: '320px', marginBottom: '1rem' } }); panel.append(v); preview = avatarPreview(v, S.myAvatar()); }
   const group = el('div', { class: 'sgroup' });
   S.SETTINGS.filter(s => s.cat === cat).forEach(s => group.append(settingRow(s)));
   panel.append(group);
@@ -46,7 +46,7 @@ function settingRow(s) {
   const v = S.get(s.key), row = el('div', { class: 'srow' });
   row.append(el('div', { class: 'sl', html: `<b>${esc(s.label)}</b>${s.desc ? `<span>${esc(s.desc)}</span>` : ''}` }));
   const c = el('div', { class: 'sc' });
-  const save = val => { S.set(s.key, val); if (s.cat === 'avatar' && preview) preview.set({ m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') }); if (s.key === 'device') applyDeviceClass(); };
+  const save = val => { S.set(s.key, val); if (s.cat === 'avatar' && preview) preview.set(S.myAvatar()); if (s.key === 'device') applyDeviceClass(); };
   if (s.kind === 'toggle') {
     const sw = el('label', { class: 'switch' }); const i = el('input', { type: 'checkbox', 'aria-label': s.label }); i.checked = !!v; sw.append(i, el('i'));
     i.onchange = () => save(i.checked); c.append(sw);

@@ -132,3 +132,46 @@
 .mod-card { margin-bottom: .8rem; }
 .mod-reason { background: rgba(255,93,108,.14); border: 1px solid rgba(255,93,108,.35); color: #ffb1b9; }
 .mod-quote { margin: .6rem 0 0; padding: .5rem .8rem; border-left: 3px solid var(--line2); background: rgba(255,255,255,.04); border-radius: 0 10px 10px 0; font-style: italic; }
+
+/* ===================== Coins, shop and purchases ===================== */
+.coin-pill { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .75rem; border-radius: 999px; background: rgba(255,211,77,.12); border: 1px solid rgba(255,211,77,.35); color: #ffe08a; font-weight: 800; font-size: .9rem; white-space: nowrap; }
+.coin-pill:hover { background: rgba(255,211,77,.2); }
+.shop-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.shop-top h1 { margin: 0; } .shop-top p { margin: .3rem 0 0; max-width: 620px; }
+.shop-wallet { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+.coins-big { font-size: 2rem; font-weight: 900; color: #ffe08a; }
+.shop-main { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 1.2rem; align-items: start; }
+.shop-stage { position: sticky; top: 80px; background: radial-gradient(ellipse at 50% 30%, #1d2742, var(--card) 70%); border: 1px solid var(--line); border-radius: 22px; padding: 1rem; }
+.shop-preview { aspect-ratio: 1; }
+.shop-preview canvas { width: 100% !important; height: 100% !important; }
+.shop-pinfo h2 { margin: .4rem 0 .1rem; font-size: 1.3rem; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .8rem; }
+.skin-card { appearance: none; border: 2px solid var(--line); background: var(--card); color: var(--text); border-radius: 18px; padding: .5rem .5rem .7rem; cursor: pointer; text-align: left; font: inherit; transition: transform .15s, border-color .15s; }
+.skin-card:hover { transform: translateY(-2px); } .skin-card.sel { border-color: var(--acc); box-shadow: 0 0 0 3px rgba(79,140,255,.2); }
+.skin-art { position: relative; aspect-ratio: 1; border-radius: 13px; display: grid; place-items: center; font-size: 3rem; }
+.skin-badge { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: .65rem; font-weight: 800; background: var(--acc); color: #fff; padding: .1rem .45rem; border-radius: 999px; } .skin-badge.own { background: rgba(0,0,0,.55); }
+.skin-name { font-weight: 800; margin-top: .45rem; } .skin-price { font-size: .85rem; color: #ffe08a; font-weight: 700; }
+@media (max-width: 760px) { .shop-main { grid-template-columns: 1fr; } .shop-stage { position: static; } .shop-wallet { align-items: flex-start; } }
+/* purchase dialog */
+.buy-back { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgba(5,7,12,.7); backdrop-filter: blur(6px); opacity: 0; transition: opacity .2s; }
+.buy-back.in { opacity: 1; }
+.buy-modal { width: min(440px, 100%); background: var(--card); border: 1px solid var(--line2); border-radius: 22px; padding: 1.3rem; box-shadow: var(--shadow); }
+.buy-head { display: flex; gap: .9rem; align-items: center; } .buy-head h2 { margin: 0; font-size: 1.3rem; }
+.buy-icon { width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; font-size: 1.9rem; flex-shrink: 0; }
+.buy-label { font-size: .75rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 1rem 0 .3rem; }
+.buy-perks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; } .buy-perks li { background: rgba(53,208,127,.08); border: 1px solid rgba(53,208,127,.25); border-radius: 10px; padding: .4rem .7rem; }
+.buy-price { margin-top: 1rem; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.buy-price div { display: flex; justify-content: space-between; padding: .5rem .8rem; } .buy-price div + div { border-top: 1px solid var(--line); }
+.buy-price b { color: #ffe08a; } .buy-price b.bad { color: var(--bad); }
+.buy-note { font-size: .78rem; color: var(--dim); margin: .9rem 0 0; line-height: 1.45; }
+.buy-short { font-size: .85rem; color: #ffb1b9; margin: .6rem 0 0; }
+.buy-btns { display: flex; gap: .6rem; justify-content: flex-end; margin-top: 1.1rem; } .buy-btns .btn { min-width: 110px; }
+.buy-btns .btn[disabled] { opacity: .55; cursor: not-allowed; }
+/* game passes on a room page */
+.pass-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .8rem; }
+.pass-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.pass-card .pc-top { display: flex; gap: .7rem; align-items: center; } .pass-card .buy-icon { width: 46px; height: 46px; font-size: 1.5rem; border-radius: 13px; }
+.pass-card ul { margin: 0; padding-left: 1.1rem; color: var(--dim); font-size: .88rem; }
+.pass-card .pc-price { color: #ffe08a; font-weight: 800; }
+.hcoins { position: absolute; right: 2.4rem; }
+@media (max-width: 760px) { .hcoins { right: 0; } }

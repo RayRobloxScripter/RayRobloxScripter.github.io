@@ -142,3 +142,13 @@ html.pl-wait body > *:not(#pageLoader):not(.toasts):not(.gate) { visibility: hid
 .pl-err p { color: #c9d0dc; margin: 0 0 1rem; }
 .pl-btns { display: flex; gap: .6rem; justify-content: center; }
 @media (prefers-reduced-motion: reduce) { .pl, .pl-avatar { transition: none; } .pl-glow, .pl-floor, .pl-bar i { animation: none; } }
+
+/* ===================== Party ===================== */
+.party-fab { position: fixed; left: 18px; bottom: 18px; z-index: 70; display: inline-flex; align-items: center; gap: .4rem; padding: .55rem .95rem; border-radius: 999px; border: 1px solid var(--line2); background: rgba(23,27,36,.92); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; backdrop-filter: blur(12px); box-shadow: var(--shadow); }
+.party-fab.in-party { border-color: var(--acc); background: linear-gradient(135deg, rgba(79,140,255,.25), rgba(124,92,255,.25)), rgba(23,27,36,.92); }
+.party-panel { position: fixed; left: 18px; bottom: 70px; z-index: 71; width: min(330px, calc(100vw - 36px)); max-height: 70vh; overflow: auto; background: var(--card); border: 1px solid var(--line2); border-radius: 18px; padding: .9rem; box-shadow: var(--shadow); }
+.pp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .4rem; }
+.pt-chat { margin: .5rem 0; max-height: 150px; overflow: auto; font-size: .85rem; background: rgba(255,255,255,.04); border-radius: 10px; padding: .45rem .6rem; display: grid; gap: .2rem; }
+.btn.block { width: 100%; }
+@media (max-width: 760px) { .party-fab { bottom: 84px; left: 12px; } .party-panel { bottom: 134px; left: 12px; } }
+html.studio .party-fab, html.studio .party-panel { display: none; }

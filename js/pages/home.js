@@ -34,6 +34,7 @@ async function main() {
       <a href="/studio.html" title="Create"><span>🛠️</span><em>Create</em></a>
       <a href="/friends.html" title="Friends"><span>👥</span><em>Friends</em><b class="badge hide" id="railReq"></b></a>
       <a href="/private.html" title="Private Rooms"><span>🔒</span><em>Private</em></a>
+      <a href="/shop.html" title="Avatar Shop"><span>🪙</span><em id="railCoins">Shop</em></a>
       <a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}" title="Profile"><span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><em>Profile</em></a>
       <div class="grow"></div>
       ${isAdmin() ? '<a href="/mod.html" title="Moderation"><span>🛡️</span><em>Mod</em></a>' : ''}
@@ -45,6 +46,7 @@ async function main() {
         <div class="hhero-top">
           <form class="hsearch" id="hSearch" role="search"><input name="q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off"><button aria-label="Search">⌕</button></form>
           <a class="hbell" href="/friends.html" title="Friend requests">🔔<b class="badge hide" id="bellReq"></b></a>
+          <a class="coin-pill hcoins" href="/shop.html" id="coinPill">🪙 <span>…</span></a>
         </div>
         <div class="hhero-text">
           <div class="wordmark" aria-label="Playerr"><span class="logo-mark">P</span>LAYERR</div>
@@ -62,7 +64,7 @@ async function main() {
   $('#hSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); if (v) location.href = '/index.html?q=' + encodeURIComponent(v); };
   rowArrows();
   // your character, spinning slowly (not on small phones, to save battery)
-  if (!(isMobile() && innerWidth < 520)) import('../core/avatar-preview.js').then(m => m.avatarPreview($('#hAvatar'), { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') })).catch(() => {});
+  if (!(isMobile() && innerWidth < 520)) import('../core/avatar-preview.js').then(m => m.avatarPreview($('#hAvatar'), S.myAvatar())).catch(() => {});
   // Playerr worlds
   for (const w of PREMADE.slice(0, 6)) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
   continuePlaying();

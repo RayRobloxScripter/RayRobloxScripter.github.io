@@ -15,7 +15,7 @@ async function mountAvatar() {
   if (!host || st.avatar || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   try {
     const { avatarPreview } = await import('./avatar-preview.js');
-    st.avatar = avatarPreview(host, { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') }, { spin: false, facing: 0.25 });
+    st.avatar = avatarPreview(host, S.myAvatar(), { spin: false, facing: 0.25 });
     await st.avatar.ready;
     if (st.done) st.avatar.pause(true);              // the page finished first: don't keep drawing it
     if (!st.failed) st.avatar.emote('dance');

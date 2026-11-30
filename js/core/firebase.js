@@ -4,7 +4,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebas
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
   getDatabase, ref, get as rawGet, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
-  query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off,
+  query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off, increment,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
 import { CONFIG } from './config.js';
 
@@ -32,5 +32,5 @@ export const get = (...a) => track(rawGet(...a));
 export const val = async path => (await get(ref(db, path))).val();
 export {
   set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
-  query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off,
+  query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off, increment,
 };
