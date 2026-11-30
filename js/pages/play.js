@@ -170,6 +170,11 @@ async function main() {
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
   hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta });
   if (hud.later) setTimeout(() => hud.notify(hud.later, 5), 1500);
+  // remember it for Home → Continue playing
+  if (!src.test) try {
+    const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
+    list.unshift({ key, name: src.name, at: Date.now() }); localStorage.setItem('playerr.recent', JSON.stringify(list.slice(0, 12)));
+  } catch {}
   if (OFFLINE) window.__plr = { world, player, cam, input, cars, npcs, scripts };   // local testing only
 
   // done loading
@@ -224,7 +229,7 @@ async function main() {
 
 function fail(text) {
   const l = $('#loading');
-  l.innerHTML = `<div class="load-card"><div class="gate-icon">😕</div><h1>Couldn’t join</h1><p>${esc(text)}</p><a class="btn primary" href="/index.html">Back to Discover</a></div>`;
+  l.innerHTML = `<div class="load-card"><div class="gate-icon">😕</div><h1>Couldn’t join</h1><p>${esc(text)}</p><a class="btn primary" href="/index.html">Back to Home</a></div>`;
 }
 
 /* ---------------- HUD ---------------- */

@@ -13,7 +13,7 @@ export function renderNav(active = '') {
   host.innerHTML = `
     <a class="brand" href="/index.html"><span class="logo-mark">P</span><span class="brand-name">Playerr</span></a>
     <nav class="tabs">
-      <a href="/index.html" class="${active === 'home' ? 'on' : ''}">Discover</a>
+      <a href="/index.html" class="${active === 'home' ? 'on' : ''}">Home</a>
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}">Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}">Friends <b class="badge hide" id="reqBadge"></b></a>
       <a href="/private.html" class="${active === 'private' ? 'on' : ''}">Private Rooms</a>
@@ -37,7 +37,7 @@ export function renderNav(active = '') {
   // Bottom tab bar for phones
   if (!document.querySelector('.bottombar')) {
     document.body.append(el('nav', { class: 'bottombar', html: `
-      <a href="/index.html" class="${active === 'home' ? 'on' : ''}"><span>🏠</span>Discover</a>
+      <a href="/index.html" class="${active === 'home' ? 'on' : ''}"><span>🏠</span>Home</a>
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}"><span>🛠️</span>Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}"><span>👥</span>Friends</a>
       <a href="/private.html" class="${active === 'private' ? 'on' : ''}"><span>🔒</span>Private</a>

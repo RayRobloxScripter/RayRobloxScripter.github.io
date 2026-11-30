@@ -1,55 +1,143 @@
-// Discover: featured premade worlds, popular and new rooms, search, and friends online.
+// Home: a big welcome with your 3D character, your friends, what you played last, Playerr worlds and
+// rows of popular and new rooms (scroll sideways; "See all" opens the full list). Also search results
+// (?q=) and the full lists (?list=popular|new).
 import { requireAccount, ME } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
-import { $, el, esc, spinner, fmtCount, timeAgo, avatarColor, initials } from '../core/ui.js';
+import { $, el, esc, spinner, fmtCount, avatarColor, initials } from '../core/ui.js';
 import { renderNav } from '../core/nav.js';
-import { applyDeviceClass } from '../core/device.js';
-import { search, popular, newest } from '../core/rooms.js';
-import { listFriends } from '../core/friends.js';
-import { val } from '../core/firebase.js';
+import { applyDeviceClass, isMobile } from '../core/device.js';
+import { search, popular, newest, getRoom } from '../core/rooms.js';
+import { listFriends, watchRequests } from '../core/friends.js';
 import { PREMADE, thumbFor } from '../worlds/index.js';
 import { roomCard } from '../core/cards.js';
 import { liveCount } from '../core/servers.js';
+import * as S from '../core/settings-store.js';
 
-const page = $('#page');
-
-
+const page = $('#page'), qs = new URLSearchParams(location.search);
+const ROW = 30, ALL = 100;
 
 async function main() {
   await requireAccount();
   applyDeviceClass(); renderNav('home');
-  const q = new URLSearchParams(location.search).get('q');
-  if (q) return results(q);
-  const hero = PREMADE[0];
+  if (qs.get('q')) return results(qs.get('q'));
+  if (qs.get('list')) return fullList(qs.get('list'));
+  document.body.classList.add('home2-body');
+  const name = ME?.profile?.username || 'Player';
+  const collage = PREMADE.map(w => `url('${thumbFor(w.id)}')`).join(',');
+  page.className = 'home2';
   page.innerHTML = `
-    <section class="hero" id="hero" style="background-image:url('${thumbFor(hero.id)}'), ${hero.gradient}">
-      <div class="tags">${hero.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-      <h1>${esc(hero.name)}</h1><p>${esc(hero.desc)}</p>
-      <div class="row"><a class="btn primary lg" href="/play.html?world=${hero.id}">▶ Play</a><a class="btn ghost lg" href="/studio.html">Create your own</a></div>
-    </section>
-    <div class="layout2" style="margin-top:1.2rem"><div>
-      <section class="section"><div class="section-head"><h2>Playerr worlds</h2><span class="dim small">Realistic premade worlds</span></div><div class="grid" id="pre"></div></section>
-      <section class="section"><div class="section-head"><h2>Popular rooms</h2></div><div class="grid" id="pop">${spinner()}</div></section>
-      <section class="section"><div class="section-head"><h2>New rooms</h2></div><div class="grid" id="new">${spinner()}</div></section>
-    </div><aside class="side">
-      <div class="card"><div class="section-head" style="margin:0 0 .6rem"><h2 style="font-size:1.05rem">Friends</h2><a class="dim small" href="/friends.html">See all</a></div><div class="flist" id="fr">${spinner()}</div></div>
-      <div class="card"><h2 style="font-size:1.05rem">Make something</h2><p class="dim small">Open Playerr Studio to build a world, add scripts with help from Dash Lite, and publish it.</p><a class="btn primary block" href="/studio.html">Open Studio</a></div>
-    </aside></div>`;
-  for (const w of PREMADE) { const c = roomCard(w, { premade: true }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => { if (n) c.querySelector('.rthumb').insertAdjacentHTML('beforeend', `<span class="players">● ${n} playing</span>`); }); }
+    <aside class="rail" aria-label="Main menu">
+      <a class="rail-logo" href="/index.html" title="Playerr"><span class="logo-mark">P</span></a>
+      <a class="on" href="/index.html" title="Home"><span>🏠</span><em>Home</em></a>
+      <a href="/studio.html" title="Create"><span>🛠️</span><em>Create</em></a>
+      <a href="/friends.html" title="Friends"><span>👥</span><em>Friends</em><b class="badge hide" id="railReq"></b></a>
+      <a href="/private.html" title="Private Rooms"><span>🔒</span><em>Private</em></a>
+      <a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}" title="Profile"><span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><em>Profile</em></a>
+      <div class="grow"></div>
+      <a href="/settings.html" title="Settings"><span>⚙️</span><em>Settings</em></a>
+    </aside>
+    <div class="hmain">
+      <section class="hhero">
+        <div class="hhero-bg" style="background-image:${collage}"></div>
+        <div class="hhero-top">
+          <form class="hsearch" id="hSearch" role="search"><input name="q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off"><button aria-label="Search">⌕</button></form>
+          <a class="hbell" href="/friends.html" title="Friend requests">🔔<b class="badge hide" id="bellReq"></b></a>
+        </div>
+        <div class="hhero-text">
+          <div class="wordmark"><span class="logo-mark">P</span>PLAYERR</div>
+          <h1>Home</h1>
+          <p>Welcome back, <b>${esc(name)}</b>!</p>
+        </div>
+        <div class="hhero-avatar" id="hAvatar" title="Your character — drag to spin"></div>
+      </section>
+      <section class="hsec"><div class="hsec-head"><h2>Friends <span class="dim" id="frCount"></span></h2><a href="/friends.html">See all ›</a></div><div class="hfriends" id="fr">${spinner()}</div></section>
+      <section class="hsec" id="contSec" style="display:none"><div class="hsec-head"><h2>Continue playing 🎮</h2></div><div class="hrow" id="cont"></div></section>
+      <section class="hsec"><div class="hsec-head"><h2>Playerr worlds</h2><span class="dim small">Premade by Playerr</span></div><div class="hrow" id="pre"></div></section>
+      <section class="hsec"><div class="hsec-head"><h2>Popular rooms</h2><a href="/index.html?list=popular">See all ›</a></div><div class="hrow" id="pop">${spinner()}</div></section>
+      <section class="hsec"><div class="hsec-head"><h2>New rooms</h2><a href="/index.html?list=new">See all ›</a></div><div class="hrow" id="new">${spinner()}</div></section>
+    </div>`;
+  $('#hSearch').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); if (v) location.href = '/index.html?q=' + encodeURIComponent(v); };
+  rowArrows();
+  // your character, spinning slowly (not on small phones, to save battery)
+  if (!(isMobile() && innerWidth < 520)) import('../core/avatar-preview.js').then(m => m.avatarPreview($('#hAvatar'), { m: S.get('avatarModel'), c: S.get('avatarTint'), h: S.get('avatarHeight') })).catch(() => {});
+  // Playerr worlds
+  for (const w of PREMADE) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
+  continuePlaying();
   if (OFFLINE) { $('#pop').innerHTML = $('#new').innerHTML = '<div class="empty">Offline preview — sign in to see rooms.</div>'; $('#fr').innerHTML = ''; return; }
-  const fill = async (sel, rooms) => { const g = $(sel); g.innerHTML = ''; if (!rooms.length) g.innerHTML = '<div class="empty">No rooms yet — be the first to publish one!</div>'; rooms.forEach(rm => g.append(roomCard(rm))); };
-  popular(12).then(r => fill('#pop', r)).catch(() => fill('#pop', []));
-  newest(12).then(r => fill('#new', r)).catch(() => fill('#new', []));
-  listFriends().then(fr => {
-    const box = $('#fr'); box.innerHTML = '';
-    if (!fr.length) box.innerHTML = '<div class="dim small">No friends yet. Meet people in a room and send them a request from the menu (☰ → Players).</div>';
-    fr.slice(0, 8).forEach(f => {
-      const on = f.status?.online, room = f.status?.room;
-      const row = el('a', { class: 'frow', href: room && room.id ? (room.id.startsWith('w_') ? '/play.html?world=' + room.id.slice(2) : '/room.html?id=' + room.id) : '/profile.html?u=' + f.pid });
-      row.innerHTML = `<span class="pfp" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}</span><div class="grow"><div class="fname">${esc(f.username)}</div><div class="fsub"><span class="dot ${on ? 'on' : ''}"></span>${on ? (room ? 'Playing ' + esc(room.name) : 'Online') : 'Offline'}</div></div>`;
-      box.append(row);
-    });
-  }).catch(() => { $('#fr').innerHTML = ''; });
+  watchRequests(reqs => { for (const id of ['#railReq', '#bellReq']) { const b = $(id); if (b) { b.textContent = reqs.length; b.classList.toggle('hide', !reqs.length); } } });
+  const fillRow = (sel, rooms) => { const g = $(sel); g.innerHTML = ''; if (!rooms.length) g.innerHTML = '<div class="empty">No rooms yet — be the first to publish one!</div>'; rooms.forEach(rm => g.append(roomTile(rm))); };
+  popular(ROW).then(r => fillRow('#pop', r)).catch(() => fillRow('#pop', []));
+  newest(ROW).then(r => fillRow('#new', r)).catch(() => fillRow('#new', []));
+  friendsRow();
+}
+
+// a game tile like the ones in the screenshot: picture, name and creator over it, stats underneath
+function tile({ title, by, img, bg, href, tag, likes, visits }) {
+  const a = el('a', { class: 'htile', href });
+  a.innerHTML = `<div class="ht-img" style="background:${img ? `url('${esc(img)}') center/cover, ` : ''}${bg || 'linear-gradient(135deg,#1c2230,#2a3346)'}">${tag ? `<span class="ht-tag">${esc(tag)}</span>` : ''}
+      <div class="ht-over"><div class="ht-title">${esc(title)}</div><div class="ht-by">By ${esc(by || 'someone')}</div></div></div>
+    <div class="ht-stats">${likes != null ? `<span>👍 ${fmtCount(likes)}</span>` : ''}${visits != null ? `<span>▶ ${fmtCount(visits)}</span>` : ''}</div>`;
+  return a;
+}
+const roomTile = rm => tile({ title: rm.name, by: rm.ownerName, img: rm.thumb, href: '/room.html?id=' + rm.id, likes: rm.likes || 0, visits: rm.visits || 0, tag: rm.maxPlayers ? `Up to ${rm.maxPlayers}` : null });
+
+// your friends as round avatars: green = online, blue = in a game (click to join them)
+async function friendsRow() {
+  const box = $('#fr');
+  const list = await listFriends().catch(() => []);
+  $('#frCount').textContent = list.length ? `(${list.length})` : '';
+  box.innerHTML = '';
+  const add = el('a', { class: 'hfriend', href: '/friends.html', html: `<span class="hf-pic hf-add">＋</span><span class="hf-name">Add friends</span>` });
+  box.append(add);
+  list.sort((a, b) => (b.status?.room ? 2 : b.status?.online ? 1 : 0) - (a.status?.room ? 2 : a.status?.online ? 1 : 0));
+  for (const f of list) {
+    const on = f.status?.online, room = f.status?.room;
+    const href = on && room?.id ? (room.id.startsWith('w_') ? '/play.html?world=' + room.id.slice(2) : '/play.html?room=' + room.id) + (room.server ? '&server=' + room.server : '') : '/profile.html?u=' + f.pid;
+    const a = el('a', { class: 'hfriend', href, title: on ? (room ? `Playing ${room.name} — click to join` : 'Online') : 'Offline' });
+    a.innerHTML = `<span class="hf-pic" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}${on ? `<i class="hf-dot ${room ? 'game' : ''}">${room ? '🎮' : ''}</i>` : ''}</span>
+      <span class="hf-name">${esc(f.username)}</span><span class="hf-sub">${on ? (room ? esc(room.name) : 'Online') : ''}</span>`;
+    box.append(a);
+  }
+}
+
+// games you played recently (remembered on this device)
+async function continuePlaying() {
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem('playerr.recent') || '[]'); } catch {}
+  if (!recent.length) return;
+  $('#contSec').style.display = '';
+  const row = $('#cont');
+  for (const g of recent.slice(0, 12)) {
+    if (g.key.startsWith('w_')) {
+      const w = PREMADE.find(x => 'w_' + x.id === g.key); if (!w) continue;
+      row.append(tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }));
+    } else {
+      const t = tile({ title: g.name || 'Room', by: '…', href: '/room.html?id=' + g.key }); row.append(t);
+      if (!OFFLINE) getRoom(g.key).then(rm => { if (!rm) return t.remove(); t.replaceWith(roomTile(rm)); }).catch(() => {});
+    }
+  }
+}
+
+// ‹ › buttons on each row (desktop)
+function rowArrows() {
+  document.querySelectorAll('.hrow').forEach(row => {
+    const wrap = el('div', { class: 'hrow-wrap' }); row.replaceWith(wrap); wrap.append(row);
+    for (const [dir, t] of [[-1, '‹'], [1, '›']]) {
+      const b = el('button', { class: 'hrow-btn ' + (dir < 0 ? 'l' : 'r'), 'aria-label': dir < 0 ? 'Scroll left' : 'Scroll right', text: t });
+      b.onclick = () => row.scrollBy({ left: dir * row.clientWidth * 0.85, behavior: 'smooth' });
+      wrap.append(b);
+    }
+  });
+}
+
+// "See all": the full list (up to 100)
+async function fullList(kind) {
+  const title = kind === 'new' ? 'New rooms' : 'Popular rooms';
+  page.innerHTML = `<div class="section-head"><h2>${title}</h2><a class="dim small" href="/index.html">‹ Back to Home</a></div><div class="grid" id="res">${spinner()}</div>`;
+  const rooms = OFFLINE ? [] : await (kind === 'new' ? newest(ALL) : popular(ALL)).catch(() => []);
+  const g = $('#res'); g.innerHTML = '';
+  if (!rooms.length) g.innerHTML = '<div class="empty">No rooms yet.</div>';
+  rooms.forEach(rm => g.append(roomCard(rm)));
 }
 
 async function results(q) {
