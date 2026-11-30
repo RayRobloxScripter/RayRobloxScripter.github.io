@@ -1,4 +1,5 @@
 // Friends: requests (accept / decline), your friends with what they're playing, and finding players by name.
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { $, el, esc, spinner, toast, avatarColor, initials } from '../core/ui.js';
 import { renderNav } from '../core/nav.js';
@@ -54,4 +55,4 @@ async function main() {
   };
   load();
 }
-main().catch(e => { page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });

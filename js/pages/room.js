@@ -1,4 +1,5 @@
 // A room's page: details, Play, likes, and the photo gallery people upload.
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { $, el, esc, spinner, fmtCount, timeAgo, toast, modal, confirmBox, avatarColor, initials } from '../core/ui.js';
 import { renderNav } from '../core/nav.js';
@@ -75,4 +76,4 @@ async function renderPhotos(rm) {
     box.append(t);
   });
 }
-main().catch(e => { page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });

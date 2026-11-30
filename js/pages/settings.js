@@ -1,5 +1,6 @@
 // Settings: account, avatar, performance, graphics, controls, audio, privacy, accessibility, studio,
 // and deactivating or deleting the account.
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME, setUsername, usernameFree, USERNAME_RE, signOut, setDeactivated, clearSession } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
 import { $, el, esc, toast, modal, confirmBox, gate } from '../core/ui.js';
@@ -123,4 +124,4 @@ function dangerPanel(panel) {
     } catch (e) { wait.close(); toast('Couldn’t finish deleting: ' + e.message, { kind: 'bad' }); }
   };
 }
-main().catch(e => { page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });

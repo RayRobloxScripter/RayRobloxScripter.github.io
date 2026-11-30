@@ -1,6 +1,7 @@
 // Home: a big welcome with your 3D character, your friends, what you played last, Playerr worlds and
 // rows of popular and new rooms (scroll sideways; "See all" opens the full list). Also search results
 // (?q=) and the full lists (?list=popular|new).
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
 import { $, el, esc, spinner, fmtCount, avatarColor, initials } from '../core/ui.js';
@@ -152,4 +153,4 @@ async function results(q) {
   if (!pre.length && !rooms.length) g.innerHTML = `<div class="empty">No rooms match “${esc(q)}”. Try another word, or <a href="/studio.html" style="color:var(--acc)">make it yourself</a>.</div>`;
 }
 
-main().catch(e => { console.error(e); page.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  console.error(e); page.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`; });

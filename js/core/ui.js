@@ -70,6 +70,7 @@ export function gate(html, cls = '') {
   const g = el('div', { class: 'gate ' + cls, html: `<div class="gate-card">${html}</div>` });
   document.body.append(g);
   document.body.classList.add('gated');
+  dispatchEvent(new Event('playerr:gate'));
   return { node: g, close: () => { g.remove(); document.body.classList.remove('gated'); } };
 }
 

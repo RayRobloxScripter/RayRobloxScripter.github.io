@@ -3,7 +3,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
-  getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
+  getDatabase, ref, get as rawGet, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
   query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
 import { CONFIG } from './config.js';
@@ -26,8 +26,11 @@ export function anonUser() {
 
 // r('') is the database root (ref() rejects an empty path, so leave it out for the root)
 export const r = path => (path ? ref(db, path) : ref(db));
+// one-off reads are counted by the page loader (it waits for them before showing the page)
+const track = p => (globalThis.__plTrack ? globalThis.__plTrack(p) : p);
+export const get = (...a) => track(rawGet(...a));
 export const val = async path => (await get(ref(db, path))).val();
 export {
-  get, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
+  set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved,
   query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, onDisconnect, serverTimestamp, runTransaction, off,
 };

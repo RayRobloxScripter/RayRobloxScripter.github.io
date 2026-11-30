@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Character } from '../engine/character.js';
 
-export function avatarPreview(host, avatar) {
+export function avatarPreview(host, avatar, { spin = true, facing = 0.4 } = {}) {
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
   r.setPixelRatio(Math.min(2, devicePixelRatio)); host.append(r.domElement);
@@ -14,7 +14,7 @@ export function avatarPreview(host, avatar) {
   const key = new THREE.DirectionalLight('#ffffff', 2.6); key.position.set(2, 4, 3); scene.add(key);
   const rim = new THREE.DirectionalLight('#8fb4ff', 2); rim.position.set(-3, 2, -3); scene.add(rim);
   let ch = null;
-  const set = av => { ch?.dispose(); ch = new Character(av); scene.add(ch.root); ch.root.rotation.y = 0.4; };
+  const set = av => { ch?.dispose(); ch = new Character(av); scene.add(ch.root); ch.root.rotation.y = facing; };
   set(avatar);
   const clock = new THREE.Clock();
   const resize = () => { const w = host.clientWidth || 300; r.setSize(w, w); cam.aspect = 1; cam.updateProjectionMatrix(); };
@@ -23,8 +23,9 @@ export function avatarPreview(host, avatar) {
   r.domElement.addEventListener('pointerdown', e => { drag = e.clientX; });
   addEventListener('pointerup', () => { drag = null; });
   addEventListener('pointermove', e => { if (drag != null && ch) { ch.root.rotation.y += (e.clientX - drag) * 0.01; drag = e.clientX; } });
-  const loop = () => { requestAnimationFrame(loop); const dt = clock.getDelta(); if (ch) { ch.animate(dt, 0, true); if (drag == null) ch.root.rotation.y += dt * 0.25; } r.render(scene, cam); };
+  let paused = false;
+  const loop = () => { requestAnimationFrame(loop); const dt = clock.getDelta(); if (paused) return; if (ch) { ch.animate(dt, 0, true); if (drag == null && spin) ch.root.rotation.y += dt * 0.25; } r.render(scene, cam); };
   loop();
-  return { set };
+  return { set, get ready() { return ch?.ready; }, emote: id => ch?.emote(id), pause: on => { paused = !!on; if (!on) clock.getDelta(); } };
 }
 

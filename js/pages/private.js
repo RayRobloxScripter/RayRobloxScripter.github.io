@@ -1,5 +1,6 @@
 // Private Rooms: your own private servers for any Playerr world or room. Choose who can join —
 // everyone, only your friends, or only people you invite (they get a Join / Decline prompt).
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
 import { $, el, esc, spinner, toast, confirmBox, timeAgo, avatarColor, initials } from '../core/ui.js';
@@ -112,4 +113,4 @@ function inviteBox(s, rk, link) {
   document.body.append(pop);
 }
 
-main().catch(e => { console.error(e); page.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  console.error(e); page.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message)}</div>`; });

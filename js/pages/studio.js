@@ -1,4 +1,5 @@
 // Playerr Studio: pick a template or one of your rooms, then build, script, test and publish.
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
 import { $, el, esc, toast, modal, confirmBox, spinner, timeAgo, fmtCount } from '../core/ui.js';
@@ -227,4 +228,4 @@ async function openEditor() {
   } catch {}
 }
 
-main().catch(e => { console.error(e); toast('Something went wrong: ' + e.message, { kind: 'bad' }); });
+main().then(pageDone).catch(e => { pageFail(e);  console.error(e); toast('Something went wrong: ' + e.message, { kind: 'bad' }); });

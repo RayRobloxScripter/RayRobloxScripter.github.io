@@ -1,4 +1,5 @@
 // Moderation (moderators only): reports from players, and the ban list.
+import { pageDone, pageFail } from '../core/page-loader.js';
 import { requireAccount, ME } from '../core/auth.js';
 import { $, el, esc, spinner, toast, timeAgo, modal, confirmBox, avatarColor, initials } from '../core/ui.js';
 import { renderNav } from '../core/nav.js';
@@ -81,4 +82,4 @@ async function bans() {
   }
 }
 
-main().catch(e => { page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+main().then(pageDone).catch(e => { pageFail(e);  page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
