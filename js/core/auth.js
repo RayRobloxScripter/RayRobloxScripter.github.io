@@ -4,6 +4,7 @@
 //   acc  – secret account id (private data lives under users/<acc>)
 //   pid  – public player id (profile, rooms, friends)
 // This browser's anonymous Firebase uid is then linked to acc, which is what the database rules check.
+import { blockOutdatedDevice } from './device.js';
 import { CONFIG, IS_LOCAL, OFFLINE } from './config.js';
 import { anonUser, r, val, set, update, onDisconnect, serverTimestamp } from './firebase.js';
 import { gate, modal, el, esc, toast, sleep, spinner } from './ui.js';
@@ -66,6 +67,7 @@ function showError(title, text) {
 }
 
 export async function requireAccount() {
+  if (blockOutdatedDevice()) return new Promise(() => {});      // too old: stop here, the message stays up
   S.applyDocument();
   if (OFFLINE) {
     ME = { offline: true, uid: 'offline', acc: 'offline', pid: 'offline', profile: { username: 'Guest', avatar: { m: S.get('avatarModel') } }, syncName: 'Offline preview', email: '' };

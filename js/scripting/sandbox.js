@@ -26,7 +26,7 @@ export class ScriptHost {
     this.h.log?.('info', 'Script started');
   }
   stop() {
-    clearInterval(this.tickTimer);
+    clearInterval(this.tickTimer); this.h.npcs?.clear?.();
     this.worker?.terminate(); this.worker = null; this.tweens = [];
   }
   post(m) { this.worker?.postMessage(m); }
@@ -37,12 +37,14 @@ export class ScriptHost {
       return;
     }
     const net = this.h.net;
-    this.post({ t: 'tick', pos: this.myPos(), health: this.h.player?.health ?? 100, roster: net?.roster(this.myPos()), host: net ? net.isHost() : true, server: net?.server() });
+    const roster = net?.roster(this.myPos());
+    this.post({ t: 'tick', pos: this.myPos(), health: this.h.player?.health ?? 100, roster, host: net ? net.isHost() : true, server: net?.server(), npcs: this.h.npcs?.report(roster) });
   }
   myPos() { const p = this.h.player?.body.pos; return p ? [p.x, p.y, p.z] : [0, 0, 0]; }
   // from the server (other players)
   sharedChanged(k, v) { this.post({ t: 'shared', k, v }); }
   eventReceived(name, data, from) { this.post({ t: 'event', name, data, from }); }
+  npcArrived(id, ok, seq) { this.post({ t: 'npcArrived', id, ok, seq }); }
   touched(part) { if (part && !part.locked) this.post({ t: 'touch', id: part.id }); }
   key(code) { const k = code.replace(/^Key/, '').replace(/^Digit/, ''); this.post({ t: 'key', key: k }); }
   playerJoined(name, id) { this.post({ t: 'join', name, id }); }
@@ -65,6 +67,7 @@ export class ScriptHost {
         else if (m.op === 'big') this.h.hud?.big(m.text, m.s);
         else if (m.op === 'chat') this.h.hud?.chat(m.text);
         else if (m.op === 'stat') this.h.hud?.stat(m.name, m.value);
+        else if (m.op === 'names') this.h.setNames?.(m.v);
         break;
       case 'player':
         if (!P) break;
@@ -78,6 +81,7 @@ export class ScriptHost {
         else if (m.op === 'checkpoint' && m.v) P.checkpoint = new THREE.Vector3(m.v[0], m.v[1] + 1.5, m.v[2]);
         break;
       case 'shared': this.h.net?.setState(m.k, m.v); break;
+      case 'npc': this.h.npcs?.handle(m); break;
       case 'broadcast': this.h.net?.emit(m.name, m.data); break;
       case 'server': this.h.net?.serverOp(m.op, m.v); break;
       case 'log': this.h.log?.('log', m.text); break;
@@ -134,6 +138,11 @@ Multiplayer (everyone in this server runs the same script; let the host run the 
   game.isHost · game.onBecomeHost(fn) · game.onPlayerJoin(p => …) · game.onPlayerLeave(p => …)
   game.shared.set('phase', 'seek') · game.shared.get('phase') · game.shared.onChange('phase', v => …)   // same for everyone
   game.broadcast('found', { id }) · game.on('found', (data, from) => …)                                  // events to everyone
+NPCs (the host moves them; everyone sees them):
+  const m = game.npc('Monster', { model: 'clown', color: '#7a0000', scale: 1.15, position: [0, 0, 0], speed: 6 })   // models: soldier michelle avatar vegas clown goblin xbot
+  m.moveTo(x, y, z) · await m.walkTo(x, y, z) (→ true when it arrives, false if stuck) · m.stop() · m.setSpeed(10) · m.teleport(x, y, z)
+  m.position · m.sees (ids of players it can see) · m.canSee(player) · m.distanceTo(player)
+  game.showNametags(false)   // hide other players' name tags on your screen (e.g. for the seeker)
 Server (who can join):
   game.server.lock() / unlock()        // lock when a round starts: no one new can join (people who drop can reconnect)
   game.server.allowReconnect(false)   // …and nobody can reconnect either · game.server.closed() does both

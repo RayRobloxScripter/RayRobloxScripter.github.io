@@ -19,6 +19,7 @@ import { preload, EMOTES } from '../engine/character.js';
 import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
+import { Npcs } from '../engine/npcs.js';
 import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
 import { listFriends } from '../core/friends.js';
 
@@ -77,6 +78,14 @@ async function main() {
   const labels = new CSS2DRenderer({ element: $('#labels') });
   const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
 
+  // NPCs: created up front so the server channel can feed them
+  let mpRef = null;
+  const npcs = new Npcs(world, {
+    isHost: () => (mpRef ? mpRef.isHost() : true),
+    send: (id, st) => { if (mpRef) channelRef?.setState('_npc_' + id, st); },
+    arrived: (id, ok, seq) => scripts.npcArrived(id, ok, seq),
+  });
+  let channelRef = null;
   // scripts (started once we know who's in the server)
   const scripts = new ScriptHost(world, { player, audio, playerName: ME.profile.username, hud, log: (k, t, line) => { if (k === 'error') { console.warn('[Room script]', t, line ? 'line ' + line : ''); if (src.test) hud.notify('Script error' + (line ? ' (line ' + line + ')' : '') + ': ' + t); } } });
 
@@ -118,12 +127,19 @@ async function main() {
       if (m.by !== ME.pid) { mp.bubble(m.by, m.text); scripts.chatted(m.n, m.text); }
       else if (S.get('bubbles')) hud.myBubble(m.text);
     });
-    channel = new ServerChannel(sk, (k, v) => { shared[k] = v; scripts.sharedChanged(k, v); }, (n, d, from) => scripts.eventReceived(n, d, from));
+    channel = new ServerChannel(sk, (k, v) => {
+      if (k.startsWith('_npc_')) return npcs.net(k.slice(5), v);         // NPC positions from the host
+      shared[k] = v; scripts.sharedChanged(k, v);
+    }, (n, d, from) => scripts.eventReceived(n, d, from));
+    mpRef = mp; channelRef = channel;
     if (src.room) addVisit(src.room.id);
     setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
     addEventListener('pagehide', () => { mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
     watchInvites(inv => hud.invite(inv));
   }
+  // NPCs that scripts control (moved by the host, shown to everyone)
+  scripts.h.npcs = npcs;
+  scripts.h.setNames = on => { if (mp) mp.hideNames = !on; };
   // what scripts see of the server (one-player stand-in when testing / offline)
   const meInfo = { id: ME.pid || 'me', name: ME.profile.username };
   scripts.h.net = mp ? {
@@ -154,7 +170,7 @@ async function main() {
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
   hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta });
   if (hud.later) setTimeout(() => hud.notify(hud.later, 5), 1500);
-  if (OFFLINE) window.__plr = { world, player, cam, input, cars };   // local testing only
+  if (OFFLINE) window.__plr = { world, player, cam, input, cars, npcs, scripts };   // local testing only
 
   // done loading
   $('#loading').classList.add('out'); $('#hud').classList.remove('hide');
@@ -194,6 +210,7 @@ async function main() {
     safe('camera', () => { if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
     safe('hud', () => hud.car(cars.status()));
     safe('scripts', () => scripts.update());
+    safe('npcs', () => npcs.update(dt));
     safe('world', () => world.update(dt, player.body.pos));
     safe('multiplayer', () => { mp?.update(dt); mp?.send(player.netState()); });
     safe('seats', () => cars.poseRemotes(mp));

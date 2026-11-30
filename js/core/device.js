@@ -27,3 +27,20 @@ export function gpuTier() {
     return 1;
   } catch { return 1; }
 }
+
+// Devices too old for Playerr: Android 8 or older, iOS / iPadOS 14 or older.
+export function outdatedDevice(ua = navigator.userAgent) {
+  const a = /Android (\d+)/i.exec(ua);
+  if (a && Number(a[1]) <= 8) return true;
+  const i = /(?:iPhone|iPad|iPod)[^)]*? OS (\d+)[_.]/i.exec(ua);
+  if (i && Number(i[1]) <= 14) return true;
+  return false;
+}
+// shows a full-screen message and returns true when the device is too old
+export function blockOutdatedDevice() {
+  if (!outdatedDevice()) return false;
+  document.title = 'Please update · Playerr';
+  document.body.innerHTML = `<div style="position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#0b0d12;color:#fff;font:600 1.15rem/1.5 system-ui,sans-serif;text-align:center;z-index:9999">
+    <div style="max-width:420px"><div style="font-size:3rem;margin-bottom:.6rem">📱</div>Hey There! Please update your software or device to continue playing Playerr. Thanks!</div></div>`;
+  return true;
+}

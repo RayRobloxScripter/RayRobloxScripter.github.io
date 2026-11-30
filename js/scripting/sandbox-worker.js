@@ -18,6 +18,23 @@ const touchHandlers = new Map(), keyHandlers = new Map(), startHandlers = [], jo
 let roster = [], me = { id: '', name: 'Player' }, host = true, server = { id: '', maxPlayers: 1, locked: false, access: 'public' };
 const shared = new Map(), sharedHandlers = new Map(), eventHandlers = new Map(), leaveHandlers = [], hostHandlers = [];
 const fire = (list, ...a) => (list || []).forEach(h => run(h, ...a));
+// NPCs (the engine reports where they are and who they can see)
+const npcState = new Map(); let npcSeq = 0; const npcWaits = new Map();
+class Npc {
+  constructor(id) { this.id = id; }
+  get name() { return this.id; }
+  get position() { return asVec(npcState.get(this.id)?.p || [0, 0, 0]); }
+  get sees() { return [...(npcState.get(this.id)?.sees || [])]; }               // ids of players it can see
+  canSee(player) { return this.sees.includes(typeof player === 'string' ? player : player?.id); }
+  distanceTo(p) { const a = this.position, b = p.position || asVec(toArr(p)); return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
+  moveTo(x, y, z) { const seq = ++npcSeq; send({ t: 'npc', op: 'move', id: this.id, v: typeof x === 'object' ? toArr(x.position || x) : [x, y, z], seq }); return seq; }
+  // walk somewhere and wait until it gets there (true) or gets stuck (false)
+  walkTo(x, y, z) { const seq = this.moveTo(x, y, z); return new Promise(res => npcWaits.set(seq, res)); }
+  stop() { send({ t: 'npc', op: 'stop', id: this.id }); }
+  setSpeed(n) { send({ t: 'npc', op: 'speed', id: this.id, v: Number(n) }); }
+  teleport(x, y, z) { const v = typeof x === 'object' ? toArr(x.position || x) : [x, y, z]; npcState.set(this.id, { ...(npcState.get(this.id) || {}), p: v }); send({ t: 'npc', op: 'teleport', id: this.id, v }); }
+  destroy() { send({ t: 'npc', op: 'remove', id: this.id }); }
+}
 const pub = p => ({ id: p.id, name: p.name, position: asVec(p.pos || [0, 0, 0]), isHost: roster[0]?.id === p.id, isMe: p.id === me.id });
 let tweenSeq = 0; const tweenDone = new Map();
 const toArr = v => Array.isArray(v) ? v.slice(0, 3).map(Number) : v && typeof v === 'object' ? [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0] : null;
@@ -105,6 +122,15 @@ const game = {
   setGravity(g) { send({ t: 'env', gravity: Number(g) }); },
   log: (...a) => send({ t: 'log', text: a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ') }),
 
+  // an NPC character: game.npc('Monster', { model: 'clown', color: '#7a0000', scale: 1.15, position: [0, 0, 0], speed: 6 })
+  npc(name, opts = {}) {
+    const id = String(name).slice(0, 30);
+    send({ t: 'npc', op: 'spawn', id, opts: { model: String(opts.model || 'soldier'), color: String(opts.color || '#ffffff'), scale: Number(opts.scale) || 1, position: toArr(opts.position) || [0, 0, 0], speed: Number(opts.speed) || 6 } });
+    if (!npcState.has(id)) npcState.set(id, { p: toArr(opts.position) || [0, 0, 0], sees: [] });
+    return new Npc(id);
+  },
+  // show or hide other players' name tags on your screen (e.g. hide them from the seeker)
+  showNametags(on = true) { send({ t: 'ui', op: 'names', v: !!on }); },
   // ---- multiplayer ----
   get me() { return { id: me.id, name: me.name }; },
   players() { return roster.map(pub); },
@@ -171,6 +197,7 @@ self.onmessage = e => {
     }
     if (m.host != null && m.host !== host) { host = m.host; if (host) fire(hostHandlers); }
     if (m.server) server = { ...server, ...m.server };
+    if (m.npcs) for (const [id, v] of Object.entries(m.npcs)) npcState.set(id, v);
     send({ t: 'pong' });
   } else if (m.t === 'touch') {
     const who = { name: player.name, position: asVec(player.pos) }, s = parts.get(m.id);
@@ -187,6 +214,7 @@ self.onmessage = e => {
     shared.set(m.k, m.v);
     if (old !== now) { fire(sharedHandlers.get(m.k), m.v); fire(sharedHandlers.get('*'), m.k, m.v); }
   }
+  else if (m.t === 'npcArrived') { npcWaits.get(m.seq)?.(m.ok); npcWaits.delete(m.seq); }
   else if (m.t === 'event') fire(eventHandlers.get(m.name), m.data, m.from || {});
   else if (m.t === 'moved') { const s = parts.get(m.id); if (s) s.pos = m.pos; }
 };

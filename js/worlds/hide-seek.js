@@ -4,7 +4,7 @@
 import { Builder } from './builder.js';
 
 export const HIDE_SEEK_SCRIPT = `// ===== Hide and Seek =====
-// Everyone in the server runs this script. The host (whoever joined first) runs the rounds; every
+// Everyone in the server runs this script. Seekers can't see name tags, so hiders can't be spotted through walls. The host (whoever joined first) runs the rounds; every
 // player reacts to the shared "round" object, so everybody always agrees on who is seeking.
 const MIN_PLAYERS = 2, HIDE_TIME = 30, SEEK_TIME = 180, TAG_RANGE = 3;
 const lobby = game.part('LobbySpawn'), cage = game.part('SeekerCage'), release = game.part('SeekerStart');
@@ -23,13 +23,13 @@ game.shared.onChange('round', r => {
     lastPhase = r.phase;
     if (r.phase === 'lobby' || r.phase === 'end' || !playing) {
       if (role !== 'lobby' && r.phase === 'lobby') game.player.teleport(...at(lobby));
-      role = 'lobby'; game.player.setSpeed(16); game.player.setJump(12); game.stat('Role', r.phase === 'lobby' || r.phase === 'end' ? 'Waiting' : 'Next round');
+      role = 'lobby'; game.showNametags(true); game.player.setSpeed(16); game.player.setJump(12); game.stat('Role', r.phase === 'lobby' || r.phase === 'end' ? 'Waiting' : 'Next round');
       if (!playing && r.phase !== 'lobby' && r.phase !== 'end') game.notify('A round is in progress — you’ll join the next one.');
       return;
     }
     if (r.phase === 'hide') {
       if (seeker) {
-        role = 'seeker'; game.player.teleport(...at(cage, 1)); game.player.setSpeed(0); game.player.setJump(0);
+        role = 'seeker'; game.showNametags(false); game.player.teleport(...at(cage, 1)); game.player.setSpeed(0); game.player.setJump(0);
         game.stat('Role', 'Seeker 👀'); game.showText('You are the SEEKER 👀', 4); game.notify('Wait in the cage while everyone hides…');
       } else {
         role = 'hider'; game.player.teleport(...at(starts[game.randomInt(0, starts.length - 1)]));
@@ -44,7 +44,7 @@ game.shared.onChange('round', r => {
   }
   // same phase: maybe I just got found
   if (r.phase === 'seek' && seeker && role === 'hider') {
-    role = 'seeker'; game.stat('Role', 'Seeker 👀'); game.player.setSpeed(19); game.sound('hit');
+    role = 'seeker'; game.showNametags(false); game.stat('Role', 'Seeker 👀'); game.player.setSpeed(19); game.sound('hit');
     game.showText('FOUND! Now help find the others 👀', 4);
   }
 });

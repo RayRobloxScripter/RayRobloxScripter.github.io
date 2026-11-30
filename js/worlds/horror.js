@@ -1,23 +1,49 @@
-// Blackwood Manor — a horror game for 2–5 players. One player becomes the Monster; the others are
-// survivors who must find 5 fuses in the dark manor, power the gate and escape before they're caught.
+// Blackwood Manor — a horror game for 2–5 players. An AI Monster roams the dark manor; every player is a
+// survivor who must find 5 fuses, power the gate and escape before it catches them.
 // The server locks when a round starts, so no one can join a game in progress.
 import { Builder } from './builder.js';
 
 export const HORROR_SCRIPT = `// ===== Blackwood Manor =====
-// The host (first player in the server) runs the rounds. Everyone reacts to the shared "round" object.
-const MIN_PLAYERS = 2, ROUND_TIME = 300, CATCH_RANGE = 2.6, FUSES = 5;
+// Everyone is a survivor. The Monster is an AI that roams the manor: it patrols from room to room,
+// chases anyone it can see (or hear close by), and searches where it last saw you.
+// The host (first player in the server) runs the rounds and the Monster's brain.
+const MIN_PLAYERS = 2, ROUND_TIME = 300, CATCH_RANGE = 1.9, FUSES = 5;
+const PATROL_SPEED = 4.2, SEARCH_SPEED = 6, CHASE_SPEED = 11.5, HEAR_RANGE = 6;
 const lobby = game.part('LobbySpawn'), monsterSpawn = game.part('MonsterSpawn'), gate = game.part('ExitGate');
 const starts = game.parts('SurvivorStart'), fuses = [1, 2, 3, 4, 5].map(i => game.part('Fuse' + i));
 const at = (p, up = 2) => [p.position.x, p.position.y + up, p.position.z];
 const gateHome = gate ? gate.position : null;
 let role = 'lobby', lastPhase = null, gateOpen = false;
 
+// ---- the Monster ----
+const monster = game.npc('Monster', { model: 'clown', color: '#6a0000', scale: 1.18, position: [0, -40, -60], speed: PATROL_SPEED });
+const hide = () => monster.teleport(0, -40, -60);
+// the manor's walkable route: corridor, doorways and rooms (relative to the manor floor)
+const F = game.part('ManorFloor').position, Y = F.y + 0.4;
+const N = {
+  C1: [-18, 0], C2: [-12.5, 0], C3: [-1, 0], C4: [10.5, 0], C5: [18, 0],
+  N1: [-12.5, 6.5], N2: [-1.6, 6.6], N3: [0.9, 6.6], N3e: [10, 6.6], N4: [12, 6.6],
+  RN1: [-15, 10], RN2: [-7.5, 12.5], RN3: [4, 9], RN4: [15, 9],
+  S1: [-12.5, -6.5], S2: [-1.6, -6.6], S3: [0.9, -6.6], S3e: [10, -6.6], S4: [12, -6.6],
+  RS1: [-15, -9], RS2: [-7.5, -9], RS3: [4, -12], RS4: [13.5, -12.5],
+};
+const LINKS = [['C1','C2'],['C2','C3'],['C3','C4'],['C4','C5'],['C2','N1'],['N1','RN1'],['C3','N2'],['N2','RN2'],['C3','N3'],['N3','RN3'],['C4','N3e'],['N3e','RN3'],['C4','N4'],['N4','RN4'],
+  ['C2','S1'],['S1','RS1'],['C3','S2'],['S2','RS2'],['C3','S3'],['S3','RS3'],['C4','S3e'],['S3e','RS3'],['C4','S4'],['S4','RS4']];
+const nb = {}; for (const [a, b] of LINKS) { (nb[a] ||= []).push(b); (nb[b] ||= []).push(a); }
+const P = k => [F.x + N[k][0], Y, F.z + N[k][1]];
+const near = (pos) => Object.keys(N).sort((a, b) => Math.hypot(P(a)[0] - pos.x, P(a)[2] - pos.z) - Math.hypot(P(b)[0] - pos.x, P(b)[2] - pos.z))[0];
+function route(from, to) {                       // shortest path between two route points
+  const prev = { [from]: null }, q = [from];
+  while (q.length) { const k = q.shift(); if (k === to) break; for (const n of nb[k] || []) if (!(n in prev)) { prev[n] = k; q.push(n); } }
+  const out = []; for (let k = to; k; k = prev[k]) out.unshift(k); return out;
+}
+const ROOMS = Object.keys(N).filter(k => /^R/.test(k));
+
+// ---------- every player ----------
 game.setTime(0.5);
 game.stat('Role', 'Waiting');
 game.shared.onChange('status', s => game.stat('Status', s || ''));
 game.shared.onChange('timer', t => game.stat('Time', t == null ? '–' : Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0')));
-
-// ---- the round, as everyone sees it ----
 function showFuses(r) {
   fuses.forEach((f, i) => f && f.set((r.fuses || []).includes(i + 1) ? { transparency: 1, collide: false } : { transparency: 0, collide: false }));
   game.stat('Fuses', (r.fuses || []).length + '/' + FUSES);
@@ -28,7 +54,7 @@ function showFuses(r) {
 game.shared.onChange('round', r => {
   if (!r) return;
   showFuses(r);
-  const playing = (r.inRound || []).includes(game.me.id), monster = r.monster === game.me.id;
+  const playing = (r.inRound || []).includes(game.me.id);
   if (r.phase !== lastPhase) {
     lastPhase = r.phase;
     if (r.phase !== 'play' || !playing) {
@@ -36,18 +62,13 @@ game.shared.onChange('round', r => {
       role = 'lobby'; game.player.setSpeed(14); game.player.setJump(12); game.stat('Role', 'Waiting');
       return;
     }
-    if (monster) {
-      role = 'monster'; game.player.teleport(...at(monsterSpawn)); game.player.setSpeed(13); game.player.setJump(10);
-      game.stat('Role', 'MONSTER 👹'); game.showText('You are the MONSTER 👹', 4); game.notify('Catch every survivor before they escape. Get close to grab them.', 6);
-    } else {
-      role = 'survivor'; game.player.teleport(...at(starts[game.randomInt(0, starts.length - 1)])); game.player.setSpeed(11); game.player.setJump(10);
-      game.stat('Role', 'Survivor 🔦'); game.showText('Find 5 fuses. Escape. Don’t get caught.', 5);
-    }
+    role = 'survivor'; game.player.teleport(...at(starts[game.randomInt(0, starts.length - 1)])); game.player.setSpeed(8); game.player.setJump(9);
+    game.stat('Role', 'Survivor 🔦'); game.showText('Find 5 fuses. Escape. Don’t let it catch you.', 5);
     return;
   }
   if (role === 'survivor' && (r.caught || []).includes(game.me.id)) {
-    role = 'dead'; game.sound('hit'); game.showText('YOU WERE CAUGHT 💀', 4); game.stat('Role', 'Caught 💀');
-    game.after(1.2, () => game.player.teleport(...at(lobby)));
+    role = 'dead'; game.sound('hit'); game.showText('IT GOT YOU 💀', 4); game.stat('Role', 'Caught 💀');
+    game.after(1.5, () => game.player.teleport(...at(lobby)));
   }
   if (role === 'survivor' && (r.escaped || []).includes(game.me.id)) {
     role = 'escaped'; game.showText('YOU ESCAPED! 🏃', 4); game.stat('Role', 'Escaped ✔'); game.sound('win');
@@ -56,6 +77,7 @@ game.shared.onChange('round', r => {
 });
 game.on('result', r => { game.showText(r.text, 7); game.sound(r.monsterWins ? 'hit' : 'win'); });
 game.on('news', t => game.chat(t));
+game.on('spotted', d => { if (d.id === game.me.id && role === 'survivor') { game.notify('It sees you… RUN! 👁', 2); game.sound('error'); } });
 
 // survivors pick up fuses and leave through the gate
 fuses.forEach((f, i) => f && f.onTouch(() => {
@@ -67,29 +89,17 @@ game.onTouch('Exit', () => {
   if (role === 'survivor' && r && (r.fuses || []).length >= FUSES) game.broadcast('escape', { id: game.me.id, name: game.me.name });
 });
 
-// the monster grabs survivors by getting close
-game.every(0.15, () => {
-  const r = game.shared.get('round');
-  if (role !== 'monster' || !r || r.phase !== 'play') return;
-  const me = game.player.position;
-  for (const p of game.players()) {
-    if (p.isMe || !(r.inRound || []).includes(p.id) || (r.caught || []).includes(p.id) || (r.escaped || []).includes(p.id)) continue;
-    if (Math.hypot(p.position.x - me.x, p.position.y - me.y, p.position.z - me.z) < CATCH_RANGE) game.broadcast('catch', { id: p.id, name: p.name });
-  }
-});
-
-// glowing red eyes follow the monster, so everyone can see it coming in the dark
-const eyes = game.spawn({ name: 'MonsterEyes', shape: 'sphere', size: [0.5, 0.25, 0.5], color: '#ff1a1a', material: 'neon', collide: false, position: [0, -50, 0], light: { color: '#ff2020', intensity: 18, range: 9 } });
+// a red glow follows the Monster (so you can spot it in the dark), and a heartbeat speeds up as it gets close
+const eyes = game.spawn({ name: 'MonsterGlow', shape: 'sphere', size: [0.2, 0.2, 0.2], color: '#ff1a1a', material: 'neon', collide: false, transparency: 1, position: [0, -50, 0], light: { color: '#ff2020', intensity: 20, range: 10 } });
 let heart = 0;
 game.every(0.1, () => {
-  const r = game.shared.get('round'), m = r && r.phase === 'play' ? game.playerNamed(r.monster) : null;
-  if (!m) { eyes.moveTo(0, -50, 0); return; }
-  eyes.moveTo(m.position.x, m.position.y + 2.2, m.position.z);
-  // survivors hear a heartbeat that speeds up as the monster gets close
+  const r = game.shared.get('round'), m = monster.position;
+  if (!r || r.phase !== 'play') { eyes.moveTo(0, -50, 0); return; }
+  eyes.moveTo(m.x, m.y + 1.9, m.z);
   if (role === 'survivor') {
-    const me = game.player.position, d = Math.hypot(m.position.x - me.x, m.position.z - me.z);
+    const me = game.player.position, d = Math.hypot(m.x - me.x, m.z - me.z);
     heart -= 0.1;
-    if (d < 22 && heart <= 0) { game.sound('click'); heart = Math.max(0.25, d / 18); }
+    if (d < 24 && heart <= 0) { game.sound('click'); heart = Math.max(0.22, d / 18); }
   }
 });
 
@@ -103,27 +113,59 @@ game.parts('FlickerLight').forEach(async (l, i) => {
   }
 });
 
-// ---- the host runs the rounds ----
+// ---------- the host: rounds and the Monster's brain ----------
 game.on('fuse', d => {
   const r = game.shared.get('round');
   if (!game.isHost || !r || r.phase !== 'play' || r.fuses.includes(d.n)) return;
   r.fuses.push(d.n); game.shared.set('round', r);
   game.broadcast('news', d.by + ' found a fuse (' + r.fuses.length + '/' + FUSES + ')');
 });
-game.on('catch', d => {
-  const r = game.shared.get('round');
-  if (!game.isHost || !r || r.phase !== 'play' || r.caught.includes(d.id) || r.escaped.includes(d.id)) return;
-  r.caught.push(d.id); game.shared.set('round', r); game.broadcast('news', d.name + ' was caught! 💀');
-});
 game.on('escape', d => {
   const r = game.shared.get('round');
   if (!game.isHost || !r || r.phase !== 'play' || r.escaped.includes(d.id) || r.caught.includes(d.id)) return;
   r.escaped.push(d.id); game.shared.set('round', r); game.broadcast('news', d.name + ' escaped! 🏃');
 });
+const alive = r => game.players().filter(p => r.inRound.includes(p.id) && !r.caught.includes(p.id) && !r.escaped.includes(p.id));
+let brainOn = false;
+async function brain() {                       // runs on the host while a round is on
+  if (brainOn) return; brainOn = true;
+  let path = [], lastSeen = null, lastSeenAt = 0, chasing = null, warned = new Set();
+  while (game.isHost) {
+    await game.wait(0.2);
+    const r = game.shared.get('round');
+    if (!r || r.phase !== 'play') { path = []; chasing = null; continue; }
+    const me = monster.position, targets = alive(r);
+    // grab anyone within reach
+    for (const p of targets) if (Math.hypot(p.position.x - me.x, p.position.y - me.y, p.position.z - me.z) < CATCH_RANGE) {
+      r.caught.push(p.id); game.shared.set('round', r); game.broadcast('news', p.name + ' was caught! 💀'); game.sound('hit');
+    }
+    // can it see or hear someone?
+    const sensed = targets.filter(p => monster.canSee(p) || monster.distanceTo(p) < HEAR_RANGE)
+      .sort((a, b) => monster.distanceTo(a) - monster.distanceTo(b))[0];
+    if (sensed) {
+      if (chasing !== sensed.id && !warned.has(sensed.id)) { game.broadcast('spotted', { id: sensed.id }); warned.add(sensed.id); game.after(6, () => warned.delete(sensed.id)); }
+      chasing = sensed.id; lastSeen = sensed.position; lastSeenAt = Date.now(); path = [];
+      monster.setSpeed(CHASE_SPEED); monster.moveTo(sensed.position);
+      continue;
+    }
+    chasing = null;
+    // lost them: search where they were last seen for a few seconds, then go back to patrolling
+    if (lastSeen && Date.now() - lastSeenAt < 5000 && !path.length) {
+      monster.setSpeed(SEARCH_SPEED); path = route(near(me), near(lastSeen)).map(P); path.push([lastSeen.x, lastSeen.y, lastSeen.z]); lastSeen = null;
+    }
+    if (!path.length) { monster.setSpeed(PATROL_SPEED); path = route(near(me), ROOMS[game.randomInt(0, ROOMS.length - 1)]).map(P); }
+    const next = path[0];
+    if (Math.hypot(next[0] - me.x, next[2] - me.z) < 1.1) path.shift();
+    else monster.moveTo(next[0], next[1], next[2]);
+  }
+  brainOn = false;
+}
 let running = false;
 async function rounds() {
   if (running) return; running = true;
+  brain();
   while (game.isHost) {
+    hide();
     game.shared.set('round', { phase: 'lobby', inRound: [], fuses: [], caught: [], escaped: [] }); game.shared.set('timer', null);
     game.server.unlock();
     while (game.playerCount < MIN_PLAYERS) { game.shared.set('status', 'Waiting for players (' + game.playerCount + '/' + MIN_PLAYERS + ')'); await game.wait(1); }
@@ -131,22 +173,21 @@ async function rounds() {
     for (let t = 15; t > 0; t--) { game.shared.set('status', 'The hunt begins in ' + t + '…'); await game.wait(1); if (game.playerCount < MIN_PLAYERS) { ready = false; break; } }
     if (!ready) continue;
     game.server.lock();                           // nobody new can join a game in progress
-    const players = game.players(), monster = players[game.randomInt(0, players.length - 1)];
-    game.shared.set('round', { phase: 'play', monster: monster.id, inRound: players.map(p => p.id), fuses: [], caught: [], escaped: [] });
+    monster.teleport(monsterSpawn.position);
+    const players = game.players();
+    game.shared.set('round', { phase: 'play', inRound: players.map(p => p.id), fuses: [], caught: [], escaped: [] });
     game.shared.set('status', 'Find the fuses… something is hunting you');
     let t = ROUND_TIME;
     for (; t > 0; t--) {
       game.shared.set('timer', t); await game.wait(1);
-      const r = game.shared.get('round'), here = game.players().map(p => p.id);
-      const alive = r.inRound.filter(id => id !== r.monster && here.includes(id) && !r.caught.includes(id) && !r.escaped.includes(id));
-      if (!alive.length || !here.includes(r.monster)) break;
+      if (!alive(game.shared.get('round')).length) break;
     }
     const r = game.shared.get('round');
-    const won = r.escaped.length > 0;
-    game.broadcast('result', won
+    game.broadcast('result', r.escaped.length
       ? { monsterWins: false, text: 'Survivors win! ' + r.escaped.length + ' escaped 🏃' }
       : { monsterWins: true, text: 'The Monster wins 👹' + (t <= 0 ? ' — time ran out' : '') });
     r.phase = 'end'; game.shared.set('round', r); game.shared.set('timer', null); game.shared.set('status', 'Round over');
+    hide();
     await game.wait(8);
   }
   running = false;
@@ -156,7 +197,7 @@ game.onBecomeHost(() => rounds());
 
 export default {
   id: 'horror', name: 'Blackwood Manor', tags: ['Horror', '2–5 players'], players: 5, minPlayers: 2,
-  desc: 'A horror game for 2–5 players. One of you is the Monster. Everyone else must find 5 fuses in the pitch-dark manor and escape through the gate before they’re caught. No one can join once the hunt begins.',
+  desc: 'A horror game for 2–5 players. Something roams the pitch-dark manor. Work together to find 5 fuses and escape through the gate before it catches you. No one can join once the hunt begins.',
   gradient: 'linear-gradient(135deg,#050507,#2a0b0b 55%,#7a1212)',
   build() {
     const b = new Builder(66);

@@ -101,7 +101,7 @@ function kingOfTheHill() {
 
 export const GAME_TEMPLATES = [
   { id: 'hideseekT', name: 'Hide and Seek', desc: 'Rounds, a random seeker, hiding time, tagging and winners — all scripted.', gradient: hideseek.gradient, maxPlayers: 12, def: () => hideseek.build() },
-  { id: 'horrorT', name: 'Horror game', desc: 'A monster vs survivors with fuses, an exit gate and a locked server once it starts. 2–5 players.', gradient: horror.gradient, maxPlayers: 5, def: () => horror.build() },
+  { id: 'horrorT', name: 'Horror game', desc: 'An AI monster hunts the survivors: fuses, an exit gate, and a locked server once it starts. 2–5 players.', gradient: horror.gradient, maxPlayers: 5, def: () => horror.build() },
   { id: 'obbyT', name: 'Obby', desc: 'Checkpoints, moving platforms, vanishing tiles and a timer.', gradient: obby.gradient, maxPlayers: 20, def: () => obby.build() },
   { id: 'coinsT', name: 'Coin Rush', desc: '60-second rounds with a shared coin leaderboard.', gradient: 'linear-gradient(135deg,#2a3346,#ffd34d)', maxPlayers: 12, def: coinRush },
   { id: 'kothT', name: 'King of the Hill', desc: 'Hold the hilltop alone to score. First to 60 wins.', gradient: 'linear-gradient(135deg,#2f5d32,#39ff88)', maxPlayers: 12, def: kingOfTheHill },

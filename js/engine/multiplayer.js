@@ -77,7 +77,7 @@ export class Multiplayer {
     clearTimeout(rp.bt); rp.bt = setTimeout(() => b.classList.add('hide'), 6000);
   }
   update(dt) {
-    const showNames = S.get('names');
+    const showNames = S.get('names') && !this.hideNames;
     for (const rp of this.remotes.values()) {
       const k = 1 - Math.exp(-dt * 12);
       if (rp.pos.distanceTo(rp.target) > 25) rp.pos.copy(rp.target); else rp.pos.lerp(rp.target, k);
