@@ -1,6 +1,7 @@
 // Game side of room scripts: starts the sandbox worker, carries out what the script asks for, smooth
 // tweens, and a watchdog that stops scripts stuck in an endless loop.
 import * as THREE from 'three';
+import { cleanJoint } from '../engine/joints.js';
 
 const EASE = {
   linear: t => t, in: t => t * t * t, out: t => 1 - (1 - t) ** 3,
@@ -57,7 +58,7 @@ export class ScriptHost {
     const W = this.world, P = this.h.player;
     switch (m.t) {
       case 'pong': this.pong = performance.now(); break;
-      case 'set': W.updatePart(m.id, m.props); break;
+      case 'set': if ('joint' in m.props) m.props.joint = cleanJoint(m.props.joint); W.updatePart(m.id, m.props); break;
       case 'spawn': W.addPart({ ...m.part, id: m.id }); break;
       case 'destroy': W.removePart(m.id); break;
       case 'tween': this.addTween(m); break;
@@ -140,6 +141,7 @@ Parts (found by their Name in the Explorer):
   game.parts('Coin')                         // every part with that name
   door.position / rotation / size            // {x, y, z}  (rotation in degrees)
   door.set({ color: '#ff0000', material: 'neon', transparency: 0.5, collide: false, kill: true })
+  fan.set({ joint: { type: 'motor', axis: 'y', speed: 180 } })   // joints: motor (spins), hinge (door/gate), rope (hangs & swings), spring (bounce pad) · joint: null removes it
   door.moveTo(x, y, z); door.moveBy(0, 5, 0); door.rotateTo(0, 90, 0)
   await door.tween({ position: [0, 10, 0], rotation: [0, 180, 0] }, 2, 'inOut')   // eases: linear in out inOut bounce
   door.onTouch((player, part) => { ... })    // or game.onTouch('Coin', fn) for every part named Coin

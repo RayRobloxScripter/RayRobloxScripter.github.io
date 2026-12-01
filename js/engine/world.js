@@ -16,10 +16,11 @@ import { Physics } from './physics.js';
 import { buildPart, applyTransform, defaults } from './parts.js';
 import { resolveQuality } from './quality.js';
 import { NO_REFLECT, markNoReflect } from './gpu.js';
+import { Joints } from './joints.js';
 
 export const BASES = {
   baseplate: 'Grass baseplate', island: 'Tropical island (open world)', alpine: 'Alpine valley (open world)',
-  desert: 'Desert canyon (open world)', ocean: 'Open ocean', city: 'Flat city ground', void: 'Empty sky',
+  desert: 'Desert canyon (open world)', flat: 'Sculptable land (shape it with ⛰ Terrain)', ocean: 'Open ocean', city: 'Flat city ground', void: 'Empty sky',
 };
 
 export class World {
@@ -42,11 +43,11 @@ export class World {
     await frame();
     progress(0.25, 'Shaping the land…');
     const base = d.base;
-    if (['island', 'alpine', 'desert'].includes(base)) {
-      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: q.terrainSeg });
+    if (['island', 'alpine', 'desert', 'flat'].includes(base)) {
+      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: base === 'flat' ? Math.min(q.terrainSeg, 300) : q.terrainSeg, sculpt: d.env.sculpt, paint: d.env.paint });
       this.scene.add(this.terrain.mesh);
     }
-    const waterLevel = base === 'alpine' ? this.terrain.water : base === 'desert' ? null : base === 'island' || base === 'ocean' || d.env.water != null ? (d.env.water ?? 0) : null;
+    const waterLevel = base === 'alpine' || base === 'flat' ? this.terrain.water : base === 'desert' ? null : base === 'island' || base === 'ocean' || d.env.water != null ? (d.env.water ?? 0) : null;
     if (waterLevel != null && d.env.water !== false) this.water = createWater(this.scene, q, { level: waterLevel, color: base === 'alpine' ? 0x0d3b40 : 0x0b3d4c });
     if (base === 'baseplate') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Baseplate', locked: true, pos: [0, -0.5, 0], size: [512, 1, 512], material: 'grass', color: '#7fa34f' });
     if (base === 'city') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Ground', locked: true, pos: [0, -0.5, 0], size: [600, 1, 600], material: 'asphalt', color: '#5a5d63', wet: d.env.weather === 'rain', reflectance: d.env.weather === 'rain' ? 0.5 : 0 });
@@ -57,7 +58,7 @@ export class World {
       const k = this.mode === 'studio' ? 0.5 : 1;
       this.forest = new Forest(this.scene, this.terrain, {
         broad: Math.round((v.broad ?? (base === 'island' ? 700 : 0)) * q.trees * k), pine: Math.round((v.pine ?? (base === 'alpine' ? 1400 : 0)) * q.trees * k),
-        rocks: Math.round((v.rocks ?? 160) * q.trees * k), seed: d.env.seed ?? 3, shadows: q.shadows,
+        rocks: Math.round((v.rocks ?? (base === 'flat' ? 0 : 160)) * q.trees * k), seed: d.env.seed ?? 3, shadows: q.shadows,
       });
     }
     this.physics = new Physics({ terrain: this.terrain, water: this.water, voidY: d.env.voidY ?? -120, gravity: d.env.gravity ?? 24 });
@@ -72,6 +73,7 @@ export class World {
       this.grass.blocked = (x, y, z) => this.physics.covers(x, y, z);
     }
     this.weather = new Weather(this.scene, d.env.weather, q);
+    if (this.mode === 'play') this.joints = new Joints(this);     // motors, hinges, ropes, springs (part.joint)
     this.splashes = new Splashes(this.scene, q.preset);
     if (S.get('clouds')) this.clouds = new Clouds(this.scene, { quality: q.preset, coverage: d.env.clouds ?? { desert: 0.18, city: 0.8, alpine: 0.38, void: 0.5 }[base] ?? 0.45 });
     // indoor worlds: the sky shouldn't light the inside as strongly as the outside

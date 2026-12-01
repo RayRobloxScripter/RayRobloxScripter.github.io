@@ -36,7 +36,7 @@ export class Editor extends EventTarget {
     let down = null;
     this.canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
     this.canvas.addEventListener('pointerup', e => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || this.gizmo.dragging) return;
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || this.gizmo.dragging || this.terrainTool) return;
       const r = this.canvas.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, cam);
@@ -200,11 +200,17 @@ export class Editor extends EventTarget {
     if (!this.selected) return; this.snapshot(); this.world.removePart(this.selected); this.select(null); this.changed();
   }
   // undo / redo keep whole copies of the part list (simple and reliable)
-  state() { return JSON.stringify({ parts: this.world.serialize().parts, folders: this.folders }); }
+  state() { return JSON.stringify({ parts: this.world.serialize().parts, folders: this.folders, terrain: this.world.terrain ? this.world.terrain.edits() : null }); }
   snapshot() { this.undoStack.push(this.state()); if (this.undoStack.length > 60) this.undoStack.shift(); this.redoStack.length = 0; }
   restore(json) {
     const st = JSON.parse(json), parts = Array.isArray(st) ? st : st.parts, sel = this.selected;
     if (!Array.isArray(st)) this.world.def.folders = st.folders || [];
+    // terrain sculpt / paint (only redrawn when it actually changed)
+    const T = this.world.terrain;
+    if (T && st.terrain !== undefined && JSON.stringify(st.terrain) !== JSON.stringify(T.edits())) {
+      T.setEdits(st.terrain?.sculpt, st.terrain?.paint);
+      Object.assign(this.world.def.env, { sculpt: st.terrain?.sculpt || null, paint: st.terrain?.paint || null });
+    }
     for (const id of [...this.world.parts.keys()]) if (!this.world.parts.get(id).data.locked) this.world.removePart(id);
     parts.forEach(p => this.world.addPart(p));
     this.select(this.world.parts.has(sel) ? sel : null); this.changed();

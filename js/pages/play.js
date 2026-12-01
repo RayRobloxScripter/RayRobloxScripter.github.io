@@ -1,7 +1,7 @@
 // The game: loads a world (premade, a player's room, or a Studio test), then runs the play loop.
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { requireAccount, ME, setPlaying } from '../core/auth.js';
+import { requireAccount, ME, setPlaying, onBanned } from '../core/auth.js';
 import { OFFLINE } from '../core/config.js';
 import { $, el, esc, toast, modal, avatarColor, initials } from '../core/ui.js';
 import * as S from '../core/settings-store.js';
@@ -29,7 +29,9 @@ import { listPasses, myPassesIn, buyPassFlow } from '../core/passes.js';
 import { partyPlaying, followLeader } from '../core/party.js';
 import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, ServerChannel, watchInvites, dismissInvite, invite, kick, linkFor } from '../core/servers.js';
 import { listFriends } from '../core/friends.js';
-import { reportDialog } from '../core/moderation.js';
+import { reportDialog, isAdmin } from '../core/moderation.js';
+import { StreamCaster, StreamViewer, streamBlocked } from '../engine/stream.js';
+import { val } from '../core/firebase.js';
 
 const qs = new URLSearchParams(location.search);
 const loadBar = $('#loadBar'), loadStep = $('#loadStep');
@@ -60,6 +62,7 @@ async function loadDef() {
 async function main() {
   await requireAccount();
   applyDeviceClass();
+  if (qs.get('watch')) return watchStream(qs.get('watch'));
   let src;
   try { src = await loadDef(); } catch (e) { return fail(e.message); }
   document.title = src.name + ' · Playerr';
@@ -107,7 +110,7 @@ async function main() {
   scripts.h.gui = gui;
   let tools = null;             // made once the server is joined (below)
   // pick a server, then multiplayer + chat in it
-  let mp = null, chat = null, channel = null, sid = qs.get('server'), sk = src.key, meta = {};
+  let mp = null, chat = null, channel = null, sid = qs.get('server'), sk = src.key, meta = {}, caster = null;
   const shared = {};
   if (!OFFLINE && !src.test) {
     const { Multiplayer } = await import('../engine/multiplayer.js');
@@ -141,6 +144,7 @@ async function main() {
     watchServer(sk, m => { meta = m; });
     if (S.get('chat')) chat = new Chat(sk, ME, m => {
       hud.chatLine(m.n, m.text, m.by === ME.pid, { ...m, sk });
+      caster?.chatLine(m.n, m.text);
       if (m.by !== ME.pid) { mp.bubble(m.by, m.text); scripts.chatted(m.n, m.text); }
       else if (S.get('bubbles')) hud.myBubble(m.text);
     });
@@ -154,7 +158,7 @@ async function main() {
     mpRef = mp; channelRef = channel;
     if (src.room) addVisit(src.room.id);
     setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
-    addEventListener('pagehide', () => { mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
+    addEventListener('pagehide', () => { caster?.stop(); mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
     watchInvites(inv => hud.invite(inv));
     // parties: the leader shares this game (and server) with the party; members get asked to follow
     partyPlaying(linkFor(src.room ? src.room.id : src.key, sid), src.name);
@@ -247,16 +251,43 @@ async function main() {
   scripts.start(src.def.script);
   passReady.then(() => sendPasses());
   // removed by the room / server owner: leave immediately
-  const kicked = () => {
+  let gone = false;
+  const leaveNow = () => {
+    if (gone) return false; gone = true;
+    caster?.stop();
     mp?.stop(); chat?.stop(); channel?.stop(); scripts.stop(); setPlaying(null); input.enabled = false;
     if (input.locked) document.exitPointerLock();
-    document.body.append(el('div', { class: 'loading', style: { zIndex: 99 }, html: `<div class="load-card"><div class="gate-icon">🚫</div><h1>You were removed</h1><p>The owner removed you from this server.</p><a class="btn primary" href="${src.back || '/index.html'}">Back</a></div>` }));
+    return true;
   };
+  const kicked = () => {
+    if (!leaveNow()) return;
+    document.body.append(el('div', { class: 'loading', style: { zIndex: 99 }, html: `<div class="load-card"><div class="gate-icon">🚫</div><h1>You were removed</h1><p>You were removed from this server.</p><a class="btn primary" href="${src.back || '/index.html'}">Back</a></div>` }));
+  };
+  onBanned(() => leaveNow());                    // banned by a moderator: leave the server at once (the ban screen covers the page)
   // drivable cars (worlds that have them)
   const cars = new Vehicles(world, { audio, cam, input, player, me: ME, hud, net: !OFFLINE && !src.test && (world.def.cars?.length || [...world.parts.values()].some(e => e.data.car)) ? new VehicleNet(sk, ME) : null });
   await cars.init().catch(e => console.warn('[Playerr] cars', e));
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
-  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta });
+  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta, get caster() { return caster; } });
+  // 🔴 Go live: stream this game (not from Studio tests, private rooms or private servers)
+  if (mp) {
+    caster = new StreamCaster({ world, player, mp, tools, me: ME, src, sk, sid, cars, avatar });
+    const liveBtn = $('#liveBtn'), badge = $('#liveBadge');
+    liveBtn.classList.remove('hide');
+    const paint = n => { badge.classList.toggle('hide', !caster.live); liveBtn.classList.toggle('on', caster.live); liveBtn.title = caster.live ? 'Stop streaming' : 'Go live'; badge.innerHTML = `<span class="live-dot"></span>LIVE · 👁 ${n ?? caster.viewers}`; };
+    caster.onViewers = n => paint(n);
+    liveBtn.onclick = async () => {
+      if (caster.live) { await caster.stop(); paint(); hud.notify('Stream ended'); return; }
+      const why = streamBlocked(src, meta); if (why) return hud.notify(why, 4);
+      input.enabled = false; if (input.locked) document.exitPointerLock();
+      const body = el('div', { html: `<p class="dim small" style="margin-top:0">Anyone on Playerr can watch what you see, live. Chat in this server shows on the stream too.</p><input class="input" id="stTitle" maxlength="60" value="${esc(src.name)}" placeholder="Stream title">` });
+      const ok = await modal({ title: '🔴 Go live', body, actions: [{ label: 'Cancel', value: false }, { label: 'Go live', primary: true, value: true, onClick: () => ({ title: body.querySelector('#stTitle').value.trim() }) }] });
+      input.enabled = true;
+      if (!ok) return;
+      try { await caster.start(ok.title || src.name); paint(0); hud.notify('You’re live! 🔴 Others can watch from the home page.', 4); }
+      catch (e) { hud.notify('Couldn’t go live: ' + (/permission/i.test(e.message) ? 'streaming isn’t allowed here.' : e.message), 5); }
+    };
+  }
   if (hud.later) setTimeout(() => hud.notify(hud.later, 5), 1500);
   // Playerr pays 🪙 5 for every 2 minutes in a game (not when testing)
   if (!OFFLINE && !src.test) {
@@ -314,15 +345,71 @@ async function main() {
     safe('hud', () => hud.car(cars.status()));
     safe('scripts', () => scripts.update());
     safe('npcs', () => npcs.update(dt));
+    safe('joints', () => world.joints?.update(dt, player));
     safe('world', () => world.update(dt, player.body.pos));
     safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState() }); });
     safe('seats', () => cars.poseRemotes(mp));
+    safe('stream', () => caster?.tick());
     world.render(dt);
     labels.render(world.scene, world.camera);
     frames++; fpsT += raw;
     if (fpsT > 0.5) { hud.fps(Math.round(frames / fpsT), world); frames = 0; fpsT = 0; }
   }
   loop();
+}
+
+// Watching someone's stream: load the same world and replay what they see (no player of my own, no scripts)
+async function watchStream(id) {
+  const st = await val(`streams/${id}`).catch(() => null);
+  if (!st || Date.now() - (st.t || 0) > 20000) return fail(Object.assign(new Error('This stream has ended.'), { back: '/index.html' }));
+  let def, name = st.room || 'a game', back = '/index.html';
+  if (String(st.rk).startsWith('w_')) { const w = premade(st.rk.slice(2)); if (!w) return fail('That world doesn’t exist.'); def = w.build(); name = w.name; }
+  else {
+    const room = await getRoom(st.rk).catch(() => null);
+    if (!room || room.public === false || room.modHidden || room.hidden) return fail('This stream is from a private room, so it can’t be watched.');
+    def = await getRoomData(st.rk); name = room.name; back = '/room.html?id=' + st.rk;
+    if (!def) return fail('This room has nothing in it.');
+  }
+  const srv = await getServer(st.sk).catch(() => null);
+  if (srv?.private) return fail('This stream is from a private server, so it can’t be watched.');
+  document.title = '🔴 ' + st.n + ' · ' + name;
+  $('#loadName').textContent = '🔴 ' + st.n + ' is live'; $('#loadDesc').textContent = st.title || name;
+  const world = new World($('#view'), def, { mode: 'play' });
+  try { await world.init(progress); } catch (e) { return fail('This device couldn’t start the 3D world: ' + e.message); }
+  const { Multiplayer } = await import('../engine/multiplayer.js');
+  const mp = new Multiplayer(world, null, { pid: '__viewer', profile: { username: '' } });
+  const cars = new Vehicles(world, {}); await cars.init().catch(() => {});
+  const labels = new CSS2DRenderer({ element: $('#labels') });
+  const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
+  const resize = () => { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
+  const bar = el('div', { class: 'watch-bar', html: `<div class="watch-who"><span class="live-pill"><span class="live-dot"></span>LIVE</span><b>${esc(st.n)}</b><span class="dim">${esc(st.title || name)}</span><span id="wViewers" class="dim">👁 1</span></div>
+    <div class="row" style="gap:.4rem">${srv && !srv.locked ? `<a class="btn sm primary" href="${linkFor(st.rk, st.sid)}">Join game</a>` : ''}<a class="btn sm ghost" href="${back}">Leave</a></div>` });
+  const chatBox = el('div', { class: 'watch-chat' });
+  const waiting = el('div', { class: 'watch-wait', html: '<div class="ai-spin"></div> Connecting to the stream…' });
+  document.body.append(bar, chatBox, waiting);
+  const viewer = new StreamViewer({
+    id, world, mp, cars, me: ME,
+    onChat: (n, text) => { const l = el('div', { class: 'wc-line', html: `<b>${esc(n)}</b> ${esc(text)}` }); chatBox.append(l); while (chatBox.children.length > 8) chatBox.firstChild.remove(); setTimeout(() => l.classList.add('old'), 12000); },
+    onViewers: n => { const v = $('#wViewers'); if (v) v.textContent = '👁 ' + n; },
+    onEnd: () => { viewer.stop(); document.body.append(el('div', { class: 'loading', style: { zIndex: 99 }, html: `<div class="load-card"><div class="gate-icon">📺</div><h1>The stream ended</h1><p>${esc(st.n)} stopped streaming.</p><a class="btn primary" href="${back}">Back</a></div>` })); },
+  });
+  viewer.start();
+  addEventListener('pagehide', () => viewer.stop());
+  $('#loading').classList.add('out'); setTimeout(() => $('#loading').remove(), 800);
+  const clock = new THREE.Clock();
+  const focus = new THREE.Vector3();
+  (function loop() {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, clock.getDelta());
+    try {
+      if (viewer.update(dt)) waiting.classList.add('hide');
+      world.joints?.update(dt, null);
+      mp.update(dt);
+      world.camera.getWorldDirection(focus).multiplyScalar(6).add(world.camera.position);
+      world.update(dt, focus);
+    } catch (e) { console.warn('[Playerr] watching', e); }
+    world.render(dt); labels.render(world.scene, world.camera);
+  })();
 }
 
 // "Something's not right here" (js/game-error.js): the error and what it means
@@ -479,7 +566,7 @@ async function openMenu(c) {
   addEventListener('keydown', onKey);
   box.querySelector('#gResume').onclick = close;
   box.querySelector('#gReset').onclick = () => { close(); c.player.kill('Resetting…'); };
-  box.querySelector('#gLeave').onclick = async () => { await c.mp?.stop(); c.chat?.stop(); setPlaying(null); location.href = c.src.back || '/studio.html'; };
+  box.querySelector('#gLeave').onclick = async () => { await c.caster?.stop(); await c.mp?.stop(); c.chat?.stop(); setPlaying(null); location.href = c.src.back || '/studio.html'; };
   const body = box.querySelector('#gbody');
   const tabs = { players: () => playersTab(body, c), settings: () => settingsTab(body, c), help: () => helpTab(body) };
   box.querySelectorAll('.gtabs button').forEach(b => b.onclick = () => { box.querySelectorAll('.gtabs button').forEach(x => x.classList.toggle('on', x === b)); tabs[b.dataset.t](); });
@@ -488,7 +575,7 @@ async function openMenu(c) {
 async function playersTab(body, c) {
   const list = [{ pid: ME.pid, name: ME.profile.username, me: true }, ...(c.mp?.players() || [])];
   const meta = c.meta?.() || {}, sk = c.sk?.();
-  const canKick = !OFFLINE && c.mp && (c.src.room?.owner === ME.pid || meta.owner === ME.pid);
+  const canKick = !OFFLINE && c.mp && (c.src.room?.owner === ME.pid || meta.owner === ME.pid || isAdmin());
   body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:.6rem"><span class="dim small">${list.length} in this server${meta.private ? ' · 🔒 ' + esc(meta.name || 'Private room') : ''}${meta.locked ? ' · game in progress (locked)' : ''}</span>${c.mp ? '<button class="btn sm ghost" id="invBtn">Invite friends</button>' : ''}</div>`;
   body.querySelector('#invBtn')?.addEventListener('click', () => inviteFriends(c));
   for (const p of list) {

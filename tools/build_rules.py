@@ -14,7 +14,9 @@ import json, os
 
 ME = "root.child('uidmap/' + auth.uid).val()"
 LINKED = "auth != null && root.child('uidmap/' + auth.uid).exists()"
-def OWN(pid): return f"({LINKED} && root.child('owners/' + {pid}).val() === {ME})"
+# "x != null" first: in Firebase rules, "'owners/' + null" is an ERROR, and an error fails the whole rule (even an
+# "a || b" whose other side was true). That made kicking from public servers (no owner) "permission denied".
+def OWN(pid): return f"({pid} != null && {LINKED} && root.child('owners/' + {pid}).val() === {ME})"
 BY = "newData.child('by').val()"
 ROOM_OWNER = lambda rid: OWN(f"root.child('rooms/' + {rid} + '/owner').val()")
 SIGNED = "auth != null"
@@ -24,9 +26,9 @@ JOIN_OK = ("((" + SRV + ".child('locked').val() !== true) || (" + SRV + ".child(
            " && (!" + SRV + ".child('access').exists() || " + SRV + ".child('access').val() === 'public' || " + SRV + ".child('owner').val() === $pid"
            " || (" + SRV + ".child('access').val() === 'friends' && (" + SRV + ".child('friendsOf').val() === $pid || root.child('friends/' + " + SRV + ".child('friendsOf').val() + '/' + $pid).exists()))"
            " || (" + SRV + ".child('access').val() === 'invite' && " + SRV + ".child('invited/' + $pid).exists()))")
-def _own_expr(x): return f"({LINKED} && root.child('owners/' + {x}).val() === {ME})"
-SRV_OR_ROOM_OWNER = "(" + _own_expr(SRV + ".child('owner').val()") + " || " + _own_expr("root.child('rooms/' + " + SRV + ".child('room').val() + '/owner').val()") + ")"
-SRV_OR_ROOM_OWNER_K = SRV_OR_ROOM_OWNER     # same check, used under servers/$rid/kicked
+def _own_expr(x): return f"({x} != null && {LINKED} && root.child('owners/' + {x}).val() === {ME})"
+SRV_OR_ROOM_OWNER = "(" + _own_expr(SRV + ".child('owner').val()") + " || (" + SRV + ".child('room').exists() && " + _own_expr("root.child('rooms/' + " + SRV + ".child('room').val() + '/owner').val()") + "))"
+SRV_OR_ROOM_OWNER_K = SRV_OR_ROOM_OWNER     # same check, used under servers/$rid/kicked (+ moderators, added below)
 NEW_OWNER = _own_expr("newData.parent().child('owner').val()")             # at servers/$rid/invited
 NEW_OWNER2 = _own_expr("newData.parent().parent().child('owner').val()")    # at servers/$rid/invited/$pid
 OWN_DATA_OWNER = _own_expr("data.child('owner').val()")
@@ -73,7 +75,18 @@ CB = N('claw/buyer')
 W_CLAW = (f"(data.exists() && {N('claw/at')} === now && {OWN(CB)} && root.child('owned/' + {CB} + '/' + {N('claw/rid')} + '~' + {N('claw/pass')} + '/creator').val() === $pid"
           f" && {N('bal')} === {D('bal')} - {N('claw/price')} / 10 * 9 && {RN}.child('wallet/' + {CB} + '/last/kind').val() === 'refund' && {RN}.child('wallet/' + {CB} + '/last/at').val() === now"
           f" && {RN}.child('wallet/' + {CB} + '/last/price').val() === {N('claw/price')} && {SAME_TIMES} && {SAME_LAST} && {SAME_SALE})")
-WALLET_WRITE = " || ".join([W_CREATE, W_EARN, W_DAILY, W_SHOP, W_BUY, W_CREDIT, W_CREDIT_NEW, W_REFUND, W_CLAW])
+# gifting: the sender keeps at least 100 (the starter coins can never be gifted); the receiver gets exactly that
+GT = N('last/to')
+W_GIFT = (f"({OWN('$pid')} && data.exists() && {N('last/kind')} === 'gift' && {N('last/at')} === now && {SAME_TIMES}"
+          f" && {N('last/price')} > 0 && {N('last/price')} <= 100000 && {N('last/price')} % 1 === 0 && {N('bal')} === {D('bal')} - {N('last/price')} && {N('bal')} >= 100"
+          f" && {GT} != null && {GT} !== $pid && {RN}.child('wallet/' + {GT} + '/gift/at').val() === now && {RN}.child('wallet/' + {GT} + '/gift/from').val() === $pid"
+          f" && {RN}.child('wallet/' + {GT} + '/gift/price').val() === {N('last/price')})")
+GF = N('gift/from')
+W_GIFT_IN = (f"(data.exists() && {N('gift/at')} === now && {GF} != null && {GF} !== $pid && {OWN(GF)}"
+             f" && {RN}.child('wallet/' + {GF} + '/last/kind').val() === 'gift' && {RN}.child('wallet/' + {GF} + '/last/at').val() === now"
+             f" && {RN}.child('wallet/' + {GF} + '/last/to').val() === $pid && {RN}.child('wallet/' + {GF} + '/last/price').val() === {N('gift/price')}"
+             f" && {N('bal')} === {D('bal')} + {N('gift/price')} && {SAME_TIMES} && {SAME_LAST} && {SAME_SALE} && {SAME_CLAW})")
+WALLET_WRITE = " || ".join([W_CREATE, W_EARN, W_DAILY, W_SHOP, W_BUY, W_CREDIT, W_CREDIT_NEW, W_REFUND, W_CLAW, W_GIFT, W_GIFT_IN])
 RN3 = "newData.parent().parent().parent()"               # the whole database after the write (from x/$pid/$item)
 def SKIN_RULE(item, price): return {".write": f"{OWN('$pid')} && !data.exists() && newData.val() === true && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'shop' && {RN3}.child('wallet/' + $pid + '/last/item').val() === '{item}' && {RN3}.child('wallet/' + $pid + '/last/price').val() === {price} && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"}
 OWNED_NEW = (f"!data.exists() && {N('at')} === now && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'buy' && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"
@@ -87,11 +100,14 @@ ROOM_OWNER_HERE = _own_expr("root.child('rooms/' + $rid + '/owner').val()")
 ADMIN_PIDS = ["exvq2i2ucwt7h4w2"]
 ADMIN = "(" + " || ".join(_own_expr("'" + p + "'") for p in ADMIN_PIDS) + ")"
 # (a missing ban must count as "not banned": comparing a missing value with now is an error in rules = deny)
-def NOT_BANNED(pid): return f"(!root.child('bans/' + {pid}).exists() || root.child('bans/' + {pid} + '/until').val() < now)"
+def NOT_BANNED(pid): return f"({pid} == null || !root.child('bans/' + {pid}).exists() || root.child('bans/' + {pid} + '/until').val() < now)"
 OWN_BY_NEW = _own_expr("newData.child('by').val()")
 OWN_BY_OLD = _own_expr("data.child('by').val()")
 OWNER_OR_OPEN = f"{LINKED} && (!newData.parent().child('owner').exists() || " + _own_expr("newData.parent().child('owner').val()") + ")"
 # Usernames no one can take (lowercase). "sync" is deliberately not here — it already belongs to the owner.
+# a stream can only come from a public Playerr world or a public room, from a server that isn't private (not a test)
+STREAM_OK = ("(newData.child('rk').val().beginsWith('w_') || (root.child('rooms/' + newData.child('rk').val()).exists() && root.child('rooms/' + newData.child('rk').val() + '/public').val() !== false))"
+             " && !newData.child('rk').val().beginsWith('test_') && root.child('servers/' + newData.child('sk').val() + '/private').val() !== true")
 RESERVED = ["playerr", "playerrofficial", "official", "admin", "administrator", "moderator", "mod", "staff", "support", "help",
             "dash", "system", "root", "owner", "security", "team", "playerr_team", "playerrstaff", "playerr_support"]
 
@@ -137,7 +153,8 @@ rules = {
       ".read": SIGNED,
       ".write": f"!newData.exists() && {ROOM_OWNER('$rid')}",
       "$photo": {
-        ".write": f"{LINKED} && ((!data.exists() && newData.exists() && root.child('owners/' + newData.child('by').val()).val() === {ME}) || (data.exists() && !newData.exists() && (root.child('owners/' + data.child('by').val()).val() === {ME} || {ROOM_OWNER('$rid')})))",
+        # only the room's owner adds photos (they're the room's slideshow); the uploader or the owner can remove one
+        ".write": f"{LINKED} && ((!data.exists() && newData.exists() && root.child('owners/' + newData.child('by').val()).val() === {ME} && {ROOM_OWNER('$rid')}) || (data.exists() && !newData.exists() && (root.child('owners/' + data.child('by').val()).val() === {ME} || {ROOM_OWNER('$rid')})))",
         ".validate": "newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/jpeg') && newData.child('data').val().length < 420000 && newData.child('at').isNumber()"}}},
     # presence/<server>/<player>. Joining a server is checked here: not kicked, not locked (a game in progress —
     # except players who were already in, if the server allows reconnecting), and the access setting
@@ -160,7 +177,7 @@ rules = {
       "at": {".write": f"{LINKED} && !data.exists()", ".validate": "newData.isNumber()"},
       "t": {".write": LINKED, ".validate": "newData.isNumber()"},
       "members": {"$pid": {".write": OWN("$pid"), ".validate": "newData.val() === true"}},
-      "kicked": {"$pid": {".write": SRV_OR_ROOM_OWNER_K, ".validate": "newData.val() === true"}},
+      "kicked": {"$pid": {".write": f"{SRV_OR_ROOM_OWNER_K} || {ADMIN}", ".validate": "newData.val() === true"}},
       # room scripts: shared state (JSON text) and events
       "state": {"$k": {".write": LINKED, ".validate": "newData.isString() && newData.val().length < 4000"}},
       "ev": {"$e": {".write": f"{LINKED} && (!data.exists() || !newData.exists())", ".validate": "newData.child('at').isNumber() && newData.child('d').isString() && newData.child('d').val().length <= 2000"}},
@@ -210,6 +227,17 @@ rules = {
       "who": {"$pid": {".write": f"{OWN('$pid')} && {EDITOR('$pid')}"}},
       "ops": {"$op": {".write": f"(!data.exists() && newData.exists() && {OWN(N('by'))} && {EDITOR(N('by'))}) || (data.exists() && !newData.exists() && {OWN(D('by'))})",
         ".validate": "newData.child('at').isNumber() && newData.child('kind').isString()"}}}},
+    # Streams: streams/<pid> is the listing (only that player writes it; only from a public world/room and a
+    # non-private server, never a Studio test), streamFrames/<pid> holds just two seconds (c = now, p = before),
+    # streamViewers/<pid>/<viewer> counts who's watching.
+    "streams": {".read": SIGNED, ".indexOn": ["t", "rk"], "$sid": {
+      ".write": f"(!data.exists() && newData.exists() && $sid === {N('by')} && {OWN('$sid')} && {NOT_BANNED('$sid')} && {STREAM_OK}) || (data.exists() && {OWN('$sid')} && (!newData.exists() || {N('by')} === {D('by')}))",
+      ".validate": "newData.child('by').isString() && newData.child('rk').isString() && newData.child('sk').isString() && newData.child('t').isNumber() && newData.child('title').isString() && newData.child('title').val().length <= 60 && newData.child('n').isString() && newData.child('n').val().length <= 20"}},
+    "streamFrames": {"$sid": {".read": SIGNED,
+      ".write": f"({OWN('$sid')} && root.child('streams/' + $sid).exists()) || (!newData.exists() && ({OWN('$sid')} || !root.child('streams/' + $sid).exists()))",
+      "c": {".validate": "newData.isString() && newData.val().length < 100000"}, "p": {".validate": "newData.isString() && newData.val().length < 100000"},
+      "n": {".validate": "newData.isNumber()"}, "$other": {".validate": False}}},
+    "streamViewers": {"$sid": {".read": SIGNED, ".write": f"!newData.exists() && {OWN('$sid')}", "$pid": {".write": OWN("$pid"), ".validate": "newData.val() === true"}}},
     # parties
     "parties": {".read": SIGNED, "$id": {
       ".write": f"(!data.exists() && newData.exists() && {OWN(N('leader'))} && newData.child('members/' + newData.child('leader').val()).exists()) || (data.exists() && {OWN(D('leader'))})",

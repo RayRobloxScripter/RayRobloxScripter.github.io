@@ -6,7 +6,7 @@
 // This browser's anonymous Firebase uid is then linked to acc, which is what the database rules check.
 import { blockOutdatedDevice } from './device.js';
 import { CONFIG, IS_LOCAL, OFFLINE } from './config.js';
-import { anonUser, r, val, set, update, onDisconnect, serverTimestamp } from './firebase.js';
+import { anonUser, r, val, set, update, onValue, onDisconnect, serverTimestamp } from './firebase.js';
 import { gate, modal, el, esc, toast, sleep, spinner } from './ui.js';
 import * as S from './settings-store.js';
 
@@ -61,6 +61,19 @@ function showBanned() {
   return new Promise(() => {});
 }
 // banned on Playerr by a moderator (bans/<pid>): reason and how long
+// Bans take effect instantly: every page listens to the player's own ban, and the moment one appears the game
+// (or whatever page) is shut down and the ban screen covers everything.
+const banListeners = [];
+export const onBanned = fn => banListeners.push(fn);
+let banWatching = false;
+function watchBan(pid) {
+  if (banWatching || !pid) return; banWatching = true;
+  onValue(r(`bans/${pid}`), s => {
+    const b = s.val(); if (!b || !(b.until > Date.now())) return;
+    for (const fn of banListeners) { try { fn(b); } catch (e) { console.warn(e); } }
+    showPlayerrBanned(b);
+  }, () => {});
+}
 async function playerrBan(pid) { const b = await val(`bans/${pid}`).catch(() => null); return b && b.until > Date.now() ? b : null; }
 function showPlayerrBanned(b) {
   const forever = b.until > 8e15, until = new Date(b.until);
@@ -98,6 +111,7 @@ export async function requireAccount() {
       window.PLAYERR_ME = ME;
       S.onChange(() => pushSettingsSoon());
       verifyInBackground(user, sess);
+      watchBan(sess.pid);
       return ME;
     } catch (e) { console.warn('[Playerr] quick sign-in failed, doing the full check', e); }
   }
@@ -133,6 +147,7 @@ export async function requireAccount() {
   S.onChange(() => pushSettingsSoon());
   startPresence();
   rememberProfile();
+  watchBan(sess.pid);
   return ME;
 }
 // keep a small copy of the profile so the next page can open instantly

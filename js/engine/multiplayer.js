@@ -41,7 +41,7 @@ export class Multiplayer {
     if (pid === this.me.pid || !v) return;
     let rp = this.remotes.get(pid);
     if (!rp) {
-      rp = { pid, j: v.j || 0, name: v.n, ch: new Character(v.av || {}), pos: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), target: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), yaw: v.y || 0, tyaw: v.y || 0, s: 0 };
+      rp = { pid, j: v.j || 0, name: v.n, av: v.av || {}, ch: new Character(v.av || {}), pos: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), target: new THREE.Vector3().fromArray(v.p || [0, 0, 0]), yaw: v.y || 0, tyaw: v.y || 0, s: 0 };
       const label = el('div', { class: 'nameplate' }, el('div', { class: 'np-bubble hide' }), el('div', { class: 'np-name', text: v.n || 'Player' }));
       rp.label = new CSS2DObject(label); rp.label.position.set(0, 2.25, 0); rp.labelEl = label;
       rp.ch.root.add(rp.label);

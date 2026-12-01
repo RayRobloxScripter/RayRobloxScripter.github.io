@@ -10,7 +10,13 @@ const TYPES = {
   island: { size: 1500, height: 95, water: 0, snow: 999 },
   alpine: { size: 1800, height: 260, water: 24, snow: 175 },
   desert: { size: 1600, height: 120, water: -999, snow: 999 },
+  flat: { size: 1200, height: 0, water: -3, snow: 999 },          // "Sculptable land": flat grass to shape in Studio
 };
+// Studio's terrain brushes save two grids in the world's env (world-space cells, so they don't depend on the
+// graphics quality): sculpt = { c: cell size, d: { "ix,iz": height change at that grid point } } and
+// paint = { c, d: { "ix,iz": [kind 0 grass | 1 sand | 2 rock | 3 snow, amount 0-1] } }.
+export const PAINTS = ['grass', 'sand', 'rock', 'snow'];
+const CELL = 4;
 
 export class Terrain {
   constructor({ type = 'island', seed = 7, flats = [], segments = 300, ...over } = {}) {
@@ -19,6 +25,7 @@ export class Terrain {
     this.seed = seed; this.flats = flats;
     this.n1 = simplex(seed); this.n2 = simplex(seed + 101); this.n3 = simplex(seed + 202);
     this.seg = segments; this.cell = this.size / segments; this.half = this.size / 2;
+    this.loadEdits(over.sculpt, over.paint);
     this.build();
   }
   raw(x, z) {
@@ -41,12 +48,66 @@ export class Terrain {
       const mount = ridged(n2, x * 0.0023 + 3.1, z * 0.0023 - 7.7, 5) * smooth(0.35, 0.75, base);
       h = (base * 0.32 + mount * 0.85) * H * mask + (1 - mask) * -22 + mask * 2.5 + fbm(n3, x * 0.03, z * 0.03, 3) * 0.8;
     }
+    if (this.type === 'flat') h = 0;
     for (const f of this.flats) {           // flattened areas for towns, cabins, spawn
       const t = smooth(f.r, f.r + (f.fall || 60), Math.hypot(x - f.x, z - f.z));
       h = lerp(f.h, h, t);
     }
-    return h;
+    return this.sd.size ? h + this.sculptAt(x, z) : h;
   }
+  // ---------- Studio edits (sculpt + paint) ----------
+  loadEdits(sculpt, paint) {
+    this.ec = CELL;
+    this.sd = new Map(Object.entries(sculpt?.d || {}).map(([k, v]) => [k, Number(v) || 0]));
+    this.pd = new Map(Object.entries(paint?.d || {}).filter(([, v]) => Array.isArray(v)));
+  }
+  // the sculpt grid, smoothly interpolated between its points
+  sculptAt(x, z) {
+    const c = this.ec, fx = x / c, fz = z / c, ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, g = (a, b) => this.sd.get(a + ',' + b) || 0;
+    return (g(ix, iz) * (1 - tx) + g(ix + 1, iz) * tx) * (1 - tz) + (g(ix, iz + 1) * (1 - tx) + g(ix + 1, iz + 1) * tx) * tz;
+  }
+  // what to save in env.sculpt / env.paint
+  edits() {
+    const d = {}, p = {};
+    for (const [k, v] of this.sd) if (Math.abs(v) >= 0.01) d[k] = Math.round(v * 100) / 100;
+    for (const [k, v] of this.pd) if (v[1] >= 0.02) p[k] = [v[0], Math.round(v[1] * 100) / 100];
+    return { sculpt: Object.keys(d).length ? { c: this.ec, d } : null, paint: Object.keys(p).length ? { c: this.ec, d: p } : null };
+  }
+  // recompute the drawn ground in a box (world x/z), after the sculpt grid changed
+  reshape(x0 = -this.half, z0 = -this.half, x1 = this.half, z1 = this.half, normals = true) {
+    const n = this.seg + 1, pos = this.geometry.attributes.position;
+    const i0 = Math.max(0, Math.floor((x0 + this.half) / this.cell)), i1 = Math.min(this.seg, Math.ceil((x1 + this.half) / this.cell));
+    const j0 = Math.max(0, Math.floor((z0 + this.half) / this.cell)), j1 = Math.min(this.seg, Math.ceil((z1 + this.half) / this.cell));
+    for (let iz = j0; iz <= j1; iz++) for (let ix = i0; ix <= i1; ix++) {
+      const i = iz * n + ix, h = this.raw(-this.half + ix * this.cell, -this.half + iz * this.cell);
+      this.heights[i] = h; pos.setY(i, h);
+    }
+    pos.needsUpdate = true;
+    if (normals) { this.geometry.computeVertexNormals(); this.geometry.computeBoundingSphere(); }
+  }
+  // the paint texture: one texel per cell (red = grass, green = sand, blue = rock, alpha = snow)
+  paintTexture() {
+    const W = Math.ceil(this.size / this.ec) + 2, o = Math.ceil(this.half / this.ec) + 1;
+    if (!this.ptex) {
+      this.ptex = new THREE.DataTexture(new Uint8Array(W * W * 4), W, W, THREE.RGBAFormat);
+      this.ptex.magFilter = this.ptex.minFilter = THREE.LinearFilter; this.ptex.generateMipmaps = false;
+      this.pW = W; this.pO = o;
+    }
+    return this.ptex;
+  }
+  repaint(cells = null) {
+    const t = this.paintTexture(), data = t.image.data, W = this.pW, o = this.pO;
+    const write = k => {
+      const [ix, iz] = k.split(',').map(Number), tx = ix + o, tz = iz + o; if (tx < 0 || tz < 0 || tx >= W || tz >= W) return;
+      const i = (tz * W + tx) * 4, v = this.pd.get(k);
+      data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0;
+      if (v) data[i + v[0]] = Math.round(Math.min(1, v[1]) * 255);
+    };
+    if (cells) cells.forEach(write); else { data.fill(0); for (const k of this.pd.keys()) write(k); }
+    t.needsUpdate = true;
+  }
+  // replace all edits (undo / redo, or loading)
+  setEdits(sculpt, paint) { this.loadEdits(sculpt, paint); this.reshape(); this.repaint(); }
   build() {
     const s = this.seg, n = s + 1;
     this.heights = new Float32Array(n * n);
@@ -59,6 +120,7 @@ export class Terrain {
     geo.computeVertexNormals();
     this.geometry = geo;
     this.material = this.makeMaterial();
+    this.repaint();
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.receiveShadow = true; this.mesh.castShadow = true; this.mesh.name = 'Terrain';
   }
@@ -89,6 +151,7 @@ export class Terrain {
       tG: { value: g.map }, tGN: { value: g.normalMap }, tR: { value: rock.map }, tRN: { value: rock.normalMap },
       tS: { value: sand.map }, tSN: { value: sand.normalMap }, tW: { value: snow.map },
       uWater: { value: this.water }, uSnow: { value: this.snow },
+      tP: { value: this.paintTexture() }, uPaint: { value: new THREE.Vector3(this.ec, this.pO, this.pW) },
       uGTint: { value: new THREE.Color(desert ? '#e2b48a' : '#ffffff') }, uRTint: { value: new THREE.Color(desert ? '#c27a52' : this.type === 'alpine' ? '#a9a6a4' : '#b8aa98') },
     };
     m.userData.u = u;
@@ -100,7 +163,7 @@ export class Terrain {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTP = (modelMatrix * vec4(transformed,1.0)).xyz; vTN = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vTP; varying vec3 vTN;
-        uniform sampler2D tG, tGN, tR, tRN, tS, tSN, tW; uniform float uWater, uSnow; uniform vec3 uGTint, uRTint;
+        uniform sampler2D tG, tGN, tR, tRN, tS, tSN, tW, tP; uniform float uWater, uSnow; uniform vec3 uGTint, uRTint, uPaint;
         float tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
           return mix(mix(tHash(i), tHash(i+vec2(1,0)), f.x), mix(tHash(i+vec2(0,1)), tHash(i+vec2(1,1)), f.x), f.y); }
@@ -121,6 +184,9 @@ export class Terrain {
         vec3 rock = tRock(tR, tw).rgb * uRTint * 1.25;
         vec3 snow = texture2D(tW, vTP.xz * 0.08).rgb;
         vec3 col = mix(grass, sand, wSand); col = mix(col, rock, wRock); col = mix(col, snow, wSnow);
+        // painted in Studio: grass / sand / rock / snow on top
+        vec4 pw = texture2D(tP, (vTP.xz / uPaint.x + uPaint.y) / uPaint.z); float pt = pw.r + pw.g + pw.b + pw.a;
+        if (pt > 0.004) col = mix(col, (grass * pw.r + sand * pw.g + rock * pw.b + snow * pw.a) / pt, clamp(pt, 0.0, 1.0));
         diffuseColor.rgb *= col;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(mix(0.93, 0.97, wRock), 0.5, wSnow);
@@ -165,7 +231,11 @@ function terrainNodes(m, u) {
   const sand = texture(u.tS.value, P.xz.mul(0.09)).rgb.mul(mix(1, 0.62, wet));
   const rock = rock3(u.tR.value).rgb.mul(rt).mul(1.25);
   const snow = texture(u.tW.value, P.xz.mul(0.08)).rgb;
-  const col = mix(mix(mix(grass, sand, wSand), rock, wRock), snow, wSnow);
+  const col0 = mix(mix(mix(grass, sand, wSand), rock, wRock), snow, wSnow);
+  // painted in Studio (see Terrain.repaint)
+  const pu = uniform(u.uPaint.value), pw = texture(u.tP.value, P.xz.div(pu.x).add(pu.y).div(pu.z)), pt = pw.r.add(pw.g).add(pw.b).add(pw.a);
+  const pc = grass.mul(pw.r).add(sand.mul(pw.g)).add(rock.mul(pw.b)).add(snow.mul(pw.a)).div(pt.max(0.004));
+  const col = mix(col0, pc, pt.clamp(0, 1));
   m.colorNode = materialColor.mul(vec4(col, 1));
   m.roughnessNode = mix(mix(mix(0.93, 0.97, wRock), 0.5, wSnow), 0.35, wet.mul(wSand));
   const n2 = (t, k) => texture(t, k).xyz.mul(2).sub(1);

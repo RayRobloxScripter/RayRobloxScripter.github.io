@@ -11,6 +11,7 @@ import { MATERIALS } from '../engine/materials.js';
 import { cleanGui, MAX_GUI } from '../core/gui.js';
 import { TOOL_KINDS, MAX_TOOLS, cleanTool } from '../engine/tools.js';
 import { GRAPHICS_NEEDS } from '../engine/gpu.js';
+import { cleanJoint } from '../engine/joints.js';
 
 const AsyncFunction = (async () => {}).constructor;
 const MAX_FIX_ROUNDS = 3, MAX_PARTS_PER_TURN = 400;
@@ -74,6 +75,7 @@ class Applier {
     for (const k of ['anchored', 'collide', 'kill', 'shadow', 'car']) if (o[k] != null) p[k] = !!o[k];
     if (o.light === null || o.light === false) p.light = null;
     else if (o.light && typeof o.light === 'object') p.light = { color: color(o.light.color, '#ffd9a0'), intensity: num(o.light.intensity, 30, 0, 200), range: num(o.light.range, 20, 1, 120) };
+    if (o.joint !== undefined) p.joint = cleanJoint(o.joint);     // motor / hinge / rope / spring (engine/joints.js)
     return p;
   }
   apply(cmd, o) {
@@ -173,6 +175,15 @@ class Applier {
     const step = () => { const k = Math.min(1, (performance.now() - t0) / 300); mesh.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.06); if (k < 1) requestAnimationFrame(step); else mesh.scale.setScalar(1); };
     requestAnimationFrame(step);
   }
+}
+
+// one part from a spec ({name, shape, pos, size, color, material, rot, joint, light, …}), cleaned — used by World Import
+export function partFromSpec(o) {
+  const shape = SHAPES.includes(o.shape) ? o.shape : 'box';
+  const p = { ...defaults(shape), ...Applier.prototype.props.call(null, o, null) };
+  if (o.car) Object.assign(p, { shape: 'box', car: true, size: o.size ? p.size : [2.3, 1.1, 4.6] });
+  p.name = name(o.name, p.name);
+  return p;
 }
 
 /* ---------------- testing a script ---------------- */

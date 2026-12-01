@@ -159,6 +159,8 @@ Reply format — plain text lines are shown to the user as chat. Command lines s
    materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade plaster tiles
    optional: "rot":[x,y,z] degrees · "transparency":0-1 · "reflectance":0-1 · "anchored":false (falls with physics) · "collide":false
              "kill":true (touching it kills) · "light":{"color":"#ffd9a0","intensity":30,"range":20} · "onGround":true (sits on the terrain at x,z) · "car":true (a drivable car, size [2.3,1.1,4.6])
+             "joint": {"type":"motor","axis":"y","speed":90} spins · {"type":"hinge","axis":"y"} a door players push open (x/z = gate or trapdoor)
+                      {"type":"rope","to":"","length":6} hangs and swings (wrecking ball) · {"type":"spring","bounce":1.5} a trampoline that launches players
 @set {"name":"Wall","color":"#ff0000","rename":"RedWall"}   change every part with that name (any part option; "rename" renames it). Add "model":"House" to only touch parts in that model.
 @delete {"name":"Wall"}  or  @delete {"model":"House"}   remove parts or a whole model.
 @renameModel {"name":"House","to":"Cabin"}

@@ -16,6 +16,8 @@ import { PRESETS } from '../studio/presets.js';
 import { passesPanel } from '../studio/passes-panel.js';
 import { uiPanel } from '../studio/ui-panel.js';
 import { aiStudioPanel } from '../studio/ai-studio.js';
+import { terrainTool } from '../studio/terrain-tool.js';
+import { importDialog, exportWorld } from '../studio/world-import.js';
 import { TeamCreate, listCollaborators, addCollaborator, removeCollaborator, sharedWithMe, isCollaborator } from '../studio/teamcreate.js';
 import { listFriends } from '../core/friends.js';
 
@@ -111,6 +113,8 @@ async function openEditor() {
       <div class="sep"></div>
       ${[['box', '▭', 'Part'], ['sphere', '●', 'Sphere'], ['cylinder', '⬭', 'Cylinder'], ['wedge', '◺', 'Wedge'], ['cone', '▲', 'Cone'], ['torus', '◎', 'Ring'], ['spawn', '⊕', 'Spawn'], ['light', '💡', 'Light'], ['car', '🚗', 'Car']].map(([s, i, l]) => `<button class="tool" data-ins="${s}"><span>${i}</span>${l}</button>`).join('')}
       <button class="tool" id="tMore" title="Trees, houses, fences, coins and more"><span>＋</span>More</button>
+      <button class="tool" id="tTerrain" title="Sculpt and paint the ground"><span>⛰</span>Terrain</button>
+      <button class="tool" id="tImport" title="Import a world (.json or .js world file)"><span>📥</span>Import</button><button class="tool" id="tExport" title="Download this world as a file"><span>📤</span>Export</button>
       <div class="sep"></div>
       <button class="tool" id="tDup"><span>⧉</span>Duplicate</button><button class="tool" id="tDel"><span>🗑</span>Delete</button>
       <button class="tool" id="tUndo"><span>↶</span>Undo</button><button class="tool" id="tRedo"><span>↷</span>Redo</button>
@@ -131,13 +135,22 @@ async function openEditor() {
   if (OFFLINE) window.__ed = ed;     // local testing only
   const rebuildWorld = async d => {
     const g = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Rebuilding the world…')}</div>` }); document.body.append(g);
-    await ed.rebuild(d, () => {}); mountPanels(); ed.changed(); g.remove();
+    await ed.rebuild(d, () => {}); mountPanels(); terrain?.rebind(); ed.changed(); g.remove();
   };
+  let terrain = null;
   const mountPanels = () => {
     explorer($('#pLeft'), ed); properties($('#rProps'), ed);
     worldPanel($('#rWorld'), ed, rebuildWorld);
   };
   mountPanels();
+  terrain = terrainTool(ed, $('#vp'), $('#tTerrain'));
+  // 📥 / 📤 world files: parts, models, scripts, UI, tools, joints, terrain and settings
+  $('#tImport').onclick = () => importDialog(ed, {
+    getScript: () => script, setScript: v => { script = v; code.refresh(); ed.dirty = true; },
+    getMeta: () => meta, setMeta: m => { meta = m; $('#title').textContent = meta.name; ed.dirty = true; },
+    rebuild: d => rebuildWorld(d), refreshUi: () => ui.refresh(), changed: () => { ed.changed(); worldPanel($('#rWorld'), ed, rebuildWorld); },
+  });
+  $('#tExport').onclick = () => exportWorld(ed, meta, script);
   const passes = passesPanel($('#rPasses'), () => roomId);
   const ui = uiPanel($('#rUi'), ed);
   const code = codePanel($('#rScript'), { get: () => script, set: v => { script = v; }, onChange: () => { ed.dirty = true; } });

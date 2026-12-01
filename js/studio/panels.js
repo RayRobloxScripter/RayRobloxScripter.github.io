@@ -1,5 +1,6 @@
 // Studio side panels: Explorer (every part), Properties (the selected part) and World (environment).
 import { el, esc } from '../core/ui.js';
+import { JOINT_TYPES, cleanJoint } from '../engine/joints.js';
 import { GRAPHICS_NEEDS, graphicsNeed } from '../engine/gpu.js';
 import { MATERIALS } from '../engine/materials.js';
 import { SHAPES } from '../engine/parts.js';
@@ -57,6 +58,17 @@ export function explorer(host, ed) {
 }
 
 const num = v => Math.round(Number(v) * 1000) / 1000;
+// the settings for each kind of joint (see engine/joints.js)
+function jointFields(j) {
+  if (!j) return '<p class="dim small" style="padding:0 .7rem">Make this part spin (Motor), swing like a door (Hinge), hang and swing (Rope) or bounce players (Spring). Joints work when you play.</p>';
+  const axis = (label = 'Axis') => `<div class="prop"><label>${label}</label><select class="input" data-joint="axis">${['x', 'y', 'z'].map(a => `<option ${j.axis === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>`;
+  const range = (k, label, min, max, step) => `<div class="prop"><label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" data-joint="${k}" value="${j[k]}" title="${j[k]}"></div>`;
+  if (j.type === 'motor') return axis('Spin around') + range('speed', 'Speed (°/s)', -720, 720, 15);
+  if (j.type === 'hinge') return axis('Hinge axis') + range('limit', 'Swing limit (°)', 10, 180, 5) + `<div class="prop"><label>Swings shut</label><input type="checkbox" data-joint="close" ${j.close ? 'checked' : ''}></div><p class="dim small" style="padding:0 .7rem">Axis y = a door on its left edge (players push it open). x or z = a gate or trapdoor hanging from its top edge.</p>`;
+  if (j.type === 'rope') return `<div class="prop"><label>Hang from</label><input class="input" data-joint="to" value="${esc(j.to || '')}" placeholder="(a point above it)" maxlength="40" title="Name of the part it hangs from"></div>` + range('length', 'Rope length', 0, 40, 0.5) + '<p class="dim small" style="padding:0 .7rem">Length 0 = from where it hangs now. Players can push it.</p>';
+  if (j.type === 'spring') return range('bounce', 'Bounce', 0, 3, 0.1) + range('stiffness', 'Stiffness', 5, 80, 1);
+  return '';
+}
 export function properties(host, ed) {
   const render = () => {
     const p = ed.part();
@@ -90,6 +102,9 @@ export function properties(host, ed) {
       <div class="prop"><label>Anchored</label><input type="checkbox" data-k="anchored" ${p.anchored !== false ? 'checked' : ''}></div>
       <div class="prop"><label>Can collide</label><input type="checkbox" data-k="collide" ${p.collide !== false ? 'checked' : ''}></div>
       <div class="prop"><label>Kill on touch</label><input type="checkbox" data-k="kill" ${p.kill ? 'checked' : ''}></div>
+      <div class="prop-sec">Joint</div>
+      <div class="prop"><label>Type</label><select class="input" data-joint="type"><option value="">None</option>${Object.entries(JOINT_TYPES).map(([k, l]) => `<option value="${k}" ${p.joint?.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      ${jointFields(cleanJoint(p.joint))}
       <div class="prop-sec">Light</div>
       <div class="prop"><label>Emits light</label><input type="checkbox" data-light="on" ${p.light ? 'checked' : ''}></div>
       ${p.light ? `<div class="prop"><label>Light colour</label><input class="input" type="color" data-light="color" value="${esc(p.light.color || '#ffd9a0')}" style="padding:0;height:32px"></div>
@@ -105,6 +120,11 @@ export function properties(host, ed) {
       const k = i.dataset.vec, arr = [...ed.part()[k]]; arr[+i.dataset.i] = Number(i.value) || 0;
       if (k === 'size') arr[+i.dataset.i] = Math.max(0.05, arr[+i.dataset.i]);
       ed.update(p.id, { [k]: arr });
+    });
+    host.querySelectorAll('[data-joint]').forEach(i => i.onchange = () => {
+      const k = i.dataset.joint, cur = cleanJoint(ed.part().joint) || {};
+      if (k === 'type') return ed.update(p.id, { joint: i.value ? cleanJoint({ type: i.value }) : null });
+      ed.update(p.id, { joint: cleanJoint({ ...cur, [k]: i.type === 'checkbox' ? i.checked : i.type === 'range' || i.type === 'number' ? Number(i.value) : i.value }) });
     });
     host.querySelectorAll('[data-light]').forEach(i => i.onchange = () => {
       const cur = ed.part().light, k = i.dataset.light;

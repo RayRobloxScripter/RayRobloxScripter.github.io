@@ -84,6 +84,7 @@ function clean(props) {
     else if (['anchored', 'collide', 'kill', 'shadow'].includes(k)) out[k] = !!v;
     else if (k === 'transparency' || k === 'reflectance') out[k] = Math.min(1, Math.max(0, Number(v) || 0));
     else if (k === 'light') out.light = v ? { color: String(v.color || '#ffd9a0'), intensity: Number(v.intensity ?? 25), range: Number(v.range ?? 18) } : null;
+    else if (k === 'joint') out.joint = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : null;   // checked by the game (engine/joints.js)
   }
   return out;
 }

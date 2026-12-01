@@ -16,6 +16,7 @@ import * as S from '../core/settings-store.js';
 import { isAdmin } from '../core/moderation.js';
 import { watchParty } from '../core/party.js';
 import { attachSuggest, aiSearch } from '../core/search-suggest.js';
+import { liveStreams, watchLink } from '../engine/stream.js';
 
 const page = $('#page'), qs = new URLSearchParams(location.search);
 const ROW = 30, ALL = 100;
@@ -60,6 +61,7 @@ async function main() {
         <div class="hhero-avatar" id="hAvatar" title="Your character — drag to spin"></div>
       </section>
       <section class="hsec"><div class="hsec-head"><h2>Friends <span class="dim" id="frCount"></span></h2><a href="/friends.html">See all ›</a></div><div class="hfriends" id="fr">${spinner()}</div></section>
+      <section class="hsec" id="liveSec" style="display:none"><div class="hsec-head"><h2><span class="live-pill sm"><span class="live-dot"></span>LIVE</span> Streams</h2><span class="dim small">Watch people playing right now</span></div><div class="hrow" id="live"></div></section>
       <section class="hsec" id="contSec" style="display:none"><div class="hsec-head"><h2>Continue playing 🎮</h2></div><div class="hrow" id="cont"></div></section>
       <section class="hsec"><div class="hsec-head"><h2>Playerr worlds</h2><span class="dim small">Premade by Playerr</span></div><div class="hrow" id="pre"></div></section>
       <section class="hsec"><div class="hsec-head"><h2>Popular rooms</h2><a href="/index.html?list=popular">See all ›</a></div><div class="hrow" id="pop">${spinner()}</div></section>
@@ -78,6 +80,7 @@ async function main() {
   // Playerr worlds
   for (const w of PREMADE.slice(0, 6)) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
   continuePlaying();
+  if (!OFFLINE) { liveRow(); setInterval(liveRow, 30000); }
   if (OFFLINE) { $('#pop').innerHTML = $('#new').innerHTML = '<div class="empty">Offline preview — sign in to see rooms.</div>'; $('#fr').innerHTML = ''; return; }
   watchRequests(reqs => { for (const id of ['#railReq', '#bellReq']) { const b = $(id); if (b) { b.textContent = reqs.length; b.classList.toggle('hide', !reqs.length); } } });
   const fillRow = (sel, rooms) => { const g = $(sel); g.innerHTML = ''; if (!rooms.length) g.innerHTML = '<div class="empty">No rooms yet — be the first to publish one!</div>'; rooms.forEach(rm => g.append(roomTile(rm))); };
@@ -93,6 +96,19 @@ function tile({ title, by, img, bg, href, tag, likes, visits }) {
       <div class="ht-over"><div class="ht-title">${esc(title)}</div><div class="ht-by">By ${esc(by || 'someone')}</div></div></div>
     <div class="ht-stats">${likes != null ? `<span>👍 ${fmtCount(likes)}</span>` : ''}${visits != null ? `<span>▶ ${fmtCount(visits)}</span>` : ''}</div>`;
   return a;
+}
+// 🔴 Streams: people live right now
+async function liveRow() {
+  const list = await liveStreams().catch(() => []), box = $('#live'); if (!box) return;
+  $('#liveSec').style.display = list.length ? '' : 'none';
+  box.innerHTML = '';
+  for (const s of list.slice(0, 12)) {
+    const w = String(s.rk).startsWith('w_') ? PREMADE.find(x => 'w_' + x.id === s.rk) : null;
+    const t = tile({ title: s.title || s.room, by: s.n, img: w ? thumbFor(w.id) : null, bg: w?.gradient, href: watchLink(s.id), tag: '🔴 LIVE' });
+    t.classList.add('live');
+    if (!w) getRoom(s.rk).then(rm => { if (rm?.thumb) t.querySelector('.ht-img').style.backgroundImage = `url('${rm.thumb}')`; }).catch(() => {});
+    box.append(t);
+  }
 }
 const roomTile = rm => tile({ title: rm.name, by: rm.ownerName, img: rm.thumb, href: '/room.html?id=' + rm.id, likes: rm.likes || 0, visits: rm.visits || 0, tag: rm.maxPlayers ? `Up to ${rm.maxPlayers}` : null });
 

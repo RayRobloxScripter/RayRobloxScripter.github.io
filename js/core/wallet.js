@@ -3,6 +3,7 @@
 //     (Rooms can't hand out coins: only these two ways create them.)
 //   · Coins buy avatars in the shop (they go back to Playerr) and game passes in rooms:
 //     the room's creator gets 90%, the other 10% is deleted.
+//   · You can gift coins to other players, but never your 100 starter coins: you must keep at least 100.
 //   · A pass bought for more than 500 coins can be refunded within 30 days if the game is deleted,
 //     made private, or the pass's perks are removed.
 // The database rules check every change (how much, how often, matching purchase records), so the numbers
@@ -10,6 +11,7 @@
 import { r, val, update, onValue, increment, serverTimestamp } from './firebase.js';
 import { ME } from './auth.js';
 import { isAdmin } from './moderation.js';
+import { toast } from './ui.js';
 
 export const START = 100, EARN = 5, EARN_EVERY = 120000, DAILY = 50, DAILY_EVERY = 20 * 3600e3;
 export const REFUND_MIN = 500, REFUND_DAYS = 30;
@@ -26,6 +28,12 @@ export function watchWallet(cb) {
     onValue(r(`wallet/${ME.pid}`), s => {
       wallet = s.val();
       if (!wallet) { createWallet(); return; }
+      // someone gifted me coins (shown once)
+      const g = wallet.gift, seen = Number(localStorage.getItem('playerr.giftSeen')) || 0;
+      if (g?.at > seen && Date.now() - g.at < 7 * 864e5) {
+        localStorage.setItem('playerr.giftSeen', String(g.at));
+        val(`profiles/${g.from}/username`).then(n => toast(`🎁 ${n || 'Someone'} gifted you 🪙 ${fmtCoins(g.price)}!`, { kind: 'good' })).catch(() => {});
+      }
       subs.forEach(f => f(wallet));
     }, () => {});
   }
@@ -94,3 +102,23 @@ export async function refund(o) {
   });
 }
 export const fmtCoins = n => (Math.round(n) || 0).toLocaleString();
+
+// Gifting: send coins to another player. Your 100 starter coins can't be gifted (you always keep at least
+// START), and the database rules check that too.
+export const giftable = () => Math.max(0, Math.floor(balance() - START));
+export async function giftCoins(to, amount) {
+  amount = Math.floor(Number(amount));
+  if (!to || to === ME.pid) throw new Error('You can’t gift coins to yourself.');
+  if (!(amount > 0)) throw new Error('Choose how many coins to gift.');
+  if (amount > 100000) throw new Error('You can gift at most 🪙 100,000 at once.');
+  if (amount > giftable()) throw new Error(balance() <= START
+    ? `You can’t gift your ${START} starter coins. Earn more coins by playing first, then you can gift those.`
+    : `You can only gift 🪙 ${fmtCoins(giftable())}: your ${START} starter coins can’t be gifted.`);
+  if (!(await val(`wallet/${to}/bal`).catch(() => null) >= 0)) throw new Error('That player can’t receive coins yet (they need to open Playerr once).');
+  await update(r(''), {
+    [`wallet/${ME.pid}/bal`]: increment(-amount),
+    [`wallet/${ME.pid}/last`]: { kind: 'gift', to, price: amount, at: TS },
+    [`wallet/${to}/bal`]: increment(amount),
+    [`wallet/${to}/gift`]: { from: ME.pid, price: amount, at: TS },
+  });
+}

@@ -42,7 +42,9 @@ export async function saveRoom(id, meta, world, script) {
   const now = Date.now();
   const listing = {
     name: meta.name.slice(0, 50), nameLower: meta.name.toLowerCase().slice(0, 50), desc: (meta.desc || '').slice(0, 1000),
-    owner: existing?.owner || ME.pid, ownerName: existing?.ownerName || ME.profile.username, editor: ME.pid, public: meta.public !== false, thumb: meta.thumb || existing?.thumb || null,
+    owner: existing?.owner || ME.pid, ownerName: existing?.ownerName || ME.profile.username, editor: ME.pid, public: meta.public !== false,
+    // once the owner uploads photos, the newest one is the thumbnail (Studio's screenshot no longer replaces it)
+    thumb: existing?.photoThumb ? existing.thumb : meta.thumb || existing?.thumb || null,
     base: world.base || 'baseplate', updatedAt: now, createdAt: existing?.createdAt || now, visits: existing?.visits || 0, likes: existing?.likes || 0,
     maxPlayers: Math.min(30, Math.max(1, Number(meta.maxPlayers) || 20)),
   };
@@ -68,9 +70,16 @@ export const liked = async id => !!(await val(`roomLikes/${id}/${ME.pid}`).catch
 
 // Photos people upload for a room (already compressed to JPEG by images.js)
 export async function photos(id) { return list(await val(`roomPhotos/${id}`)).sort((a, b) => b.at - a.at); }
-export async function addPhoto(id, dataUrl, caption) {
+// Only the room's owner uploads photos; they play as the room's slideshow and the newest is its thumbnail.
+export async function addPhoto(id, dataUrl, caption, thumb) {
   const ref = push(r(`roomPhotos/${id}`));
-  await set(ref, { by: ME.pid, n: ME.profile.username, data: dataUrl, cap: (caption || '').slice(0, 140), at: Date.now() });
+  await set(ref, { by: ME.pid, n: ME.profile.username, data: dataUrl, thumb: thumb || null, cap: (caption || '').slice(0, 140), at: Date.now() });
+  if (thumb) await update(r(`rooms/${id}`), { thumb, photoThumb: true }).catch(e => console.warn('[Playerr] thumbnail', e));
   return ref.key;
 }
-export const deletePhoto = (id, photoId) => remove(r(`roomPhotos/${id}/${photoId}`));
+export async function deletePhoto(id, photoId) {
+  await remove(r(`roomPhotos/${id}/${photoId}`));
+  // the thumbnail moves on to the newest photo that's left (or back to Studio's screenshot when there are none)
+  const rest = (await photos(id).catch(() => [])).filter(p => p.thumb);
+  await update(r(`rooms/${id}`), rest.length ? { thumb: rest[0].thumb, photoThumb: true } : { photoThumb: null }).catch(() => {});
+}

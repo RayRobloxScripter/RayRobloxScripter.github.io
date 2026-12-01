@@ -205,3 +205,16 @@
 @keyframes aiCard { from { opacity: 0; transform: translateY(14px) scale(.97); } }
 .ai-img { aspect-ratio: 16 / 9; } .ai-body { padding: .7rem .85rem .9rem; } .ai-name { font-weight: 800; } .ai-by { font-size: .78rem; color: var(--dim); margin: .15rem 0 .4rem; }
 .ai-why { font-size: .86rem; line-height: 1.45; }
+/* room slideshow (the owner's photos) */
+.rthumb.slides { overflow: hidden; }
+.rthumb .slide { position: absolute; inset: 0; background: center/cover no-repeat; opacity: 0; transition: opacity .9s ease; }
+.rthumb .slide.on { opacity: 1; }
+.slide-dots { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 6px; z-index: 2; }
+.slide-dots button { width: 8px; height: 8px; border-radius: 50%; border: 0; padding: 0; background: rgba(255,255,255,.45); cursor: pointer; transition: .2s; }
+.slide-dots button.on { background: #fff; width: 20px; border-radius: 999px; }
+/* streams */
+.live-pill { display: inline-flex; align-items: center; gap: .3rem; background: #e5263b; color: #fff; font-weight: 800; font-size: .72rem; padding: .25rem .5rem; border-radius: 999px; letter-spacing: .04em; vertical-align: middle; }
+.live-pill.sm { font-size: .62rem; padding: .18rem .42rem; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; display: inline-block; animation: livePulse 1.2s ease-in-out infinite; }
+@keyframes livePulse { 50% { opacity: .35; transform: scale(.75); } }
+.htile.live .ht-tag { background: #e5263b; color: #fff; }

@@ -10,6 +10,9 @@ import { relation, sendRequest, accept, decline, cancelRequest, unfriend, listFr
 import { byOwner } from '../core/rooms.js';
 import { roomCard } from '../core/cards.js';
 import { avatarPreview } from '../core/avatar-preview.js';
+import { modal } from '../core/ui.js';
+import { watchWallet, giftCoins, giftable, balance, fmtCoins, START } from '../core/wallet.js';
+import { OFFLINE } from '../core/config.js';
 
 const page = $('#page');
 
@@ -43,11 +46,30 @@ async function main() {
       else if (p.prefs?.friendReqs === 'nobody') acts.append(el('span', { class: 'dim small', text: 'Not accepting friend requests' }));
       else b('Add friend', 'primary', () => sendRequest(pid).then(() => toast('Friend request sent')));
       if (st?.online && st.room?.id) acts.append(el('a', { class: 'btn ghost', href: (st.room.id.startsWith('w_') ? '/play.html?world=' + st.room.id.slice(2) : '/play.html?room=' + st.room.id) + (st.room.server ? '&server=' + st.room.server : '') }, 'Join game'));
+      if (!OFFLINE) { const g = el('button', { class: 'btn ghost' }, '🎁 Gift coins'); g.onclick = () => giftDialog(pid, p.username); acts.append(g); }
       const rep = el('button', { class: 'btn ghost', title: 'Report this player' }, '🚩 Report'); rep.onclick = () => reportDialog({ type: 'player', target: pid, targetName: p.username }); acts.append(rep);
     };
     paint();
   }
   byOwner(pid).then(rs => { const g = $('#rooms'); g.innerHTML = ''; rs = rs.filter(r => r.public !== false || pid === ME.pid); if (!rs.length) g.innerHTML = '<div class="empty">No rooms yet.</div>'; rs.forEach(r => g.append(roomCard(r))); }).catch(() => { $('#rooms').innerHTML = ''; });
   listFriends(pid).then(fr => { const box = $('#friends'); box.innerHTML = ''; if (!fr.length) box.innerHTML = '<div class="dim small">No friends yet.</div>'; fr.forEach(f => box.append(el('a', { class: 'frow', href: '/profile.html?u=' + f.pid, html: `<span class="pfp" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}</span><div class="grow"><div class="fname">${esc(f.username)}</div></div>` }))); }).catch(() => {});
+}
+// 🎁 send coins (your 100 starter coins always stay with you)
+function giftDialog(pid, name) {
+  watchWallet(() => {});
+  const body = el('div');
+  const paint = () => {
+    const can = giftable();
+    body.innerHTML = `<p class="dim small" style="margin-top:0">You have 🪙 <b>${fmtCoins(balance())}</b>. You can gift up to 🪙 <b>${fmtCoins(can)}</b> — your ${START} starter coins can’t be gifted.</p>
+      <input class="input" type="number" id="gAmt" min="1" step="1" max="${Math.max(1, can)}" value="${Math.min(50, Math.max(1, can))}" aria-label="Coins to gift">
+      <div class="field-msg bad" id="gMsg" style="min-height:1.2em"></div>`;
+  };
+  paint();
+  modal({ title: `🎁 Gift coins to ${name}`, body, actions: [{ label: 'Cancel' }, { label: 'Send gift', primary: true, onClick: async (close, btn) => {
+    const n = Number(body.querySelector('#gAmt').value), msg = body.querySelector('#gMsg');
+    btn.disabled = true;
+    try { await giftCoins(pid, n); toast(`You gifted 🪙 ${fmtCoins(n)} to ${name}!`, { kind: 'good' }); }
+    catch (e) { msg.textContent = /permission/i.test(e.message) ? 'The gift was refused (your starter coins can’t be gifted).' : e.message; btn.disabled = false; return false; }
+  } }] });
 }
 main().then(pageDone).catch(e => { pageFail(e);  page.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
