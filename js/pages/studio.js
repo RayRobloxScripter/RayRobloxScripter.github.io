@@ -15,6 +15,7 @@ import { codePanel } from '../studio/code.js';
 import { PRESETS } from '../studio/presets.js';
 import { passesPanel } from '../studio/passes-panel.js';
 import { uiPanel } from '../studio/ui-panel.js';
+import { aiStudioPanel } from '../studio/ai-studio.js';
 import { TeamCreate, listCollaborators, addCollaborator, removeCollaborator, sharedWithMe, isCollaborator } from '../studio/teamcreate.js';
 import { listFriends } from '../core/friends.js';
 
@@ -120,7 +121,7 @@ async function openEditor() {
     <div class="st-main" id="main">
       <aside class="panel" id="pLeft"></aside>
       <div class="viewport" id="vp"><canvas id="cv"></canvas><div class="vp-hint" id="hint">${isMobile() ? 'Drag to orbit · pinch to zoom · tap a part to select' : 'Right-drag to orbit · Shift-drag / middle to pan · WASD QE to fly · 1–4 tools · Ctrl+D duplicate · F focus'}</div></div>
-      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="world">World</button><button data-r="script">Script</button><button data-r="ui">UI</button><button data-r="passes">Passes</button></div><div id="rUi" class="hide" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column"></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rPasses" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
+      <aside class="panel right" id="pRight"><div class="rtabs"><button class="on" data-r="props">Properties</button><button data-r="ai" class="ai-tab">✨ AI</button><button data-r="world">World</button><button data-r="script">Script</button><button data-r="ui">UI</button><button data-r="passes">Passes</button></div><div id="rAi" class="hide" style="flex:1;min-height:0;display:flex;flex-direction:column"></div><div id="rUi" class="hide" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column"></div><div id="rProps" style="display:flex;flex-direction:column;flex:1;min-height:0"></div><div id="rPasses" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rWorld" class="hide" style="flex:1;min-height:0;overflow:auto"></div><div id="rScript" class="hide" style="display:flex;flex-direction:column;flex:1;min-height:0"></div></aside>
     </div></div>`;
   const loadingGate = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Building your world…')}<div class="dim small" id="lstep"></div></div>` }); document.body.append(loadingGate);
   const ed = new Editor($('#cv'), def);
@@ -128,17 +129,35 @@ async function openEditor() {
   await ed.init(progress);
   loadingGate.remove();
   if (OFFLINE) window.__ed = ed;     // local testing only
+  const rebuildWorld = async d => {
+    const g = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Rebuilding the world…')}</div>` }); document.body.append(g);
+    await ed.rebuild(d, () => {}); mountPanels(); ed.changed(); g.remove();
+  };
   const mountPanels = () => {
     explorer($('#pLeft'), ed); properties($('#rProps'), ed);
-    worldPanel($('#rWorld'), ed, async d => {
-      const g = el('div', { class: 'gate soft', html: `<div class="gate-card">${spinner('Rebuilding the world…')}</div>` }); document.body.append(g);
-      await ed.rebuild(d, () => {}); mountPanels(); ed.changed(); g.remove();
-    });
+    worldPanel($('#rWorld'), ed, rebuildWorld);
   };
   mountPanels();
   const passes = passesPanel($('#rPasses'), () => roomId);
   const ui = uiPanel($('#rUi'), ed);
   const code = codePanel($('#rScript'), { get: () => script, set: v => { script = v; }, onChange: () => { ed.dirty = true; } });
+  // ✨ AI Studio: Dash builds in the viewport while you watch
+  let lookAnim = 0;
+  aiStudioPanel($('#rAi'), ed, {
+    getScript: () => script, setScript: v => { script = v; code.refresh(); ed.dirty = true; },
+    getMeta: () => meta, setMeta: m => { meta = m; $('#title').textContent = meta.name; ed.dirty = true; },
+    rebuild: d => rebuildWorld({ base: d.base || ed.world.def.base, env: { ...ed.world.def.env, ...(d.weather ? { weather: d.weather } : {}) }, spawn: ed.world.def.spawn }),
+    refreshUi: () => ui.refresh(), changed: () => { ed.changed(); worldPanel($('#rWorld'), ed, rebuildWorld); }, log: (k, t) => code.log(k, t),
+    // glide the camera to look at what's being built (keeps its angle; backs off to see the whole build)
+    lookAt: (p, smooth) => {
+      const o = ed.orbit, cam = ed.world.camera, off = cam.position.clone().sub(o.target);
+      if (off.length() < 18) off.setLength(18);
+      const fromT = o.target.clone(), fromC = cam.position.clone(), toC = p.clone().add(off), t0 = performance.now(), id = ++lookAnim;
+      if (!smooth) { o.target.copy(p); cam.position.copy(toC); return; }
+      const step = () => { if (id !== lookAnim) return; const k = Math.min(1, (performance.now() - t0) / 700), e = 1 - (1 - k) ** 3; o.target.lerpVectors(fromT, p, e); cam.position.lerpVectors(fromC, toC, e); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    },
+  });
   // right panel tabs
   // only the panel's own tabs (the Script panel has its own Script / Script Help / API tabs inside it)
   const topTabs = $('#pRight').querySelectorAll(':scope > .rtabs button');
@@ -146,7 +165,7 @@ async function openEditor() {
     topTabs.forEach(x => x.classList.toggle('on', x === b));
     $('#main').classList.remove('code-full');
     if (b.dataset.r === 'script') $('#rScript').querySelector('.rtabs button[data-t="code"]')?.click();
-    ['props', 'world', 'script', 'passes', 'ui'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
+    ['props', 'ai', 'world', 'script', 'passes', 'ui'].forEach(t => $('#r' + t[0].toUpperCase() + t.slice(1)).classList.toggle('hide', b.dataset.r !== t));
     if (b.dataset.r === 'passes') passes.refresh();
     if (b.dataset.r === 'ui') ui.refresh();
     $('#main').classList.toggle('code-open', b.dataset.r === 'script');
