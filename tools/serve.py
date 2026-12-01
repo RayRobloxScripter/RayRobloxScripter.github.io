@@ -23,7 +23,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         with open(os.path.join(ROOT, 'img', 'worlds', m.group(1) + '.jpg'), 'wb') as f: f.write(raw)
         self.send_response(200); self.end_headers(); self.wfile.write(b'ok')
 
-socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(('127.0.0.1', PORT), Handler) as httpd:
+# threaded, with a long queue: a game page asks for ~60 files at once
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True; daemon_threads = True; request_queue_size = 256
+with Server(('127.0.0.1', PORT), Handler) as httpd:
     print(f'Playerr running at http://localhost:{PORT}  (Ctrl+C to stop)')
     httpd.serve_forever()
