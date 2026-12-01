@@ -182,6 +182,7 @@ await game.wait(seconds) · game.after(seconds, fn) · game.every(seconds, fn) �
 game.player: .position .health .name · teleport(x,y,z) setSpeed(n) setJump(n) respawn() kill() damage(n) heal(n) setCheckpoint(part)
 game.notify(text, secs) · game.showText(text, secs) · game.chat(text) · game.stat(name, value) · game.sound('coin'|'win'|'hit'|'jump'|'click')
 game.ui.get('Name').setText('..') .onClick(fn) .show() .hide() · bars: .setValue(0..1) · game.tools.give('sword') · game.setTime(h) · print(...)
+Weather events (great for storms, horror, disasters): game.weather('rain'|'snow'|'fireflies'|'clear') · game.storm(seconds) / game.storm(false) · game.lightning() · game.earthquake(seconds, strength 0.1-5) · game.blackout(true|false) · game.fog(0-10) · game.wind(0-8)
 Script rules: loops MUST contain await game.wait(...) or use game.every. Only use part names that exist or that you create with @part.
 
 Building rules:
