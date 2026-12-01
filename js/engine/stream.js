@@ -54,8 +54,8 @@ export class StreamCaster {
   sample() {
     const { world, player, mp, tools } = this.g, cam = world.camera;
     const o = {};
-    for (const rp of mp?.remotes.values() || []) o[rp.pid] = { p: round(rp.target.toArray()), y: +rp.tyaw.toFixed(2), s: rp.s || 0, g: rp.g, w: rp.w, e: rp.wantEmote || 0, tk: rp.tk || undefined, tc: rp.tc, tl: rp.tl ? 1 : undefined, ts: rp.ts };
-    o[this.id] = { ...player.netState(), ...(tools?.netState() || {}) };
+    for (const rp of mp?.remotes.values() || []) o[rp.pid] = { p: round(rp.target.toArray()), y: +rp.tyaw.toFixed(2), s: rp.s || 0, g: rp.g, w: rp.w, e: rp.wantEmote || 0, tk: rp.tk || undefined, tc: rp.tc, tl: rp.tl ? 1 : undefined, ts: rp.ts, pt: rp.pt || undefined, pk: rp.pk };
+    o[this.id] = { ...player.netState(), ...(tools?.netState() || {}), ...(this.g.pet?.() || {}) };
     this.samples.push({ t: Date.now() - this.chunkAt, c: [...round(cam.position.toArray()), ...round(cam.quaternion.toArray(), 4)], f: Math.round(cam.fov), o });
   }
   flush() {

@@ -55,7 +55,7 @@ export class Renderer {
     const s = S.load();
     this.r.toneMapping = TONE[s.toneMap] || THREE.ACESFilmicToneMapping;
     const tm = this.r.toneMapping;
-    this.r.toneMappingExposure = this.baseExposure * s.exposure * (this.nightBoost || 1);
+    this.r.toneMappingExposure = this.baseExposure * s.exposure * (this.nightBoost || 1) * (this.fxExposure ?? 1);
     if (this.post && tm !== this.r.toneMapping) this.post.needsUpdate = true;
   }
   setNightBoost(k) { this.nightBoost = k; this.applySettings(); }

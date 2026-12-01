@@ -8,6 +8,7 @@ import { applyDeviceClass } from '../core/device.js';
 import * as S from '../core/settings-store.js';
 import { SKINS } from '../engine/skins.js';
 import { EMOTES, emoteItem } from '../engine/character.js';
+import { PETS, petItem, petPreview } from '../engine/pets.js';
 import { watchWallet, balance, fmtCoins, dailyReady, dailyIn, claimDaily, buyAvatar, ownedAvatars, ownedPasses, refundReason, refund, REFUND_MIN } from '../core/wallet.js';
 import { confirmPurchase } from '../core/purchase.js';
 import { pageDone, pageFail } from '../core/page-loader.js';
@@ -28,6 +29,8 @@ async function main() {
       <div class="shop-stage"><div class="shop-preview" id="pv"></div><div class="shop-pinfo" id="pinfo"></div></div>
       <div class="shop-grid" id="grid"></div>
     </div>
+    <section class="section" id="pets"><div class="section-head"><h2>Pets</h2><span class="dim small">Your pet follows you in every game and everyone sees it · press P in a game for a trick</span></div>
+      <div class="pet-wrap"><div class="pet-stage"><div id="petStage" class="pet-canvas"></div><div class="pet-info" id="petInfo"></div></div><div class="pet-grid" id="petGrid"></div></div></section>
     <section class="section" id="emotes"><div class="section-head"><h2>Emotes</h2><span class="dim small">Press G in a game to use them · click one to try it on the preview</span></div><div class="emote-grid" id="emoteGrid"></div></section>
     <section class="section"><div class="section-head"><h2>Your game passes</h2><span class="dim small">Passes over 🪙 ${REFUND_MIN} can be refunded within 30 days if the game is deleted, made private or the perks are removed</span></div><div id="passes">${spinner()}</div></section>`;
   const paintWallet = () => {
@@ -41,7 +44,8 @@ async function main() {
   $('#daily').onclick = async () => { try { await claimDaily(); toast('You got 🪙 50!', { kind: 'good' }); } catch (e) { toast(e.message, { kind: 'bad' }); } };
   owned = OFFLINE ? {} : await ownedAvatars();
   import('../core/avatar-preview.js').then(m => { preview = m.avatarPreview($('#pv'), { ...S.myAvatar(), s: selected }); });
-  grid(); paintInfo(); paintWallet(); emotes();
+  grid(); paintInfo(); paintWallet(); emotes(); pets();
+  if (location.hash === '#pets') setTimeout(() => $('#pets').scrollIntoView({ behavior: 'smooth' }), 300);
   if (location.hash === '#emotes') setTimeout(() => $('#emotes').scrollIntoView({ behavior: 'smooth' }), 300);
   passes();
 }
@@ -98,6 +102,37 @@ async function buyEmote(e) {
   if (!ok) return;
   try { await buyAvatar(emoteItem(e.id), e.price); owned[emoteItem(e.id)] = true; toast(`You got the ${e.label} emote! Press G in a game to use it.`, { kind: 'good' }); emotes(); preview?.emote?.(e.id); }
   catch (err) { toast('Couldn’t buy it: ' + (/permission/i.test(err.message) ? 'the purchase was refused.' : err.message), { kind: 'bad' }); }
+}
+
+// pets: two free ones, the rest bought with coins (kept with the avatars: ownedAvatars/<pid>/pet_<id>)
+let petSel = null, petStage = null;
+function pets() {
+  const g = $('#petGrid'); g.innerHTML = '';
+  petStage ??= petPreview($('#petStage'));
+  petSel ??= S.get('pet') && PETS[S.get('pet')] ? S.get('pet') : 'dog';
+  for (const p of Object.values(PETS)) {
+    const has = !p.price || owned[petItem(p.id)], wearing = S.get('pet') === p.id;
+    const c = el('button', { class: 'pet-card' + (p.id === petSel ? ' sel' : '') + (has ? ' own' : ''), 'aria-label': p.name });
+    c.innerHTML = `<span class="pc-icon">${p.icon}</span><b>${esc(p.name)}</b><span class="pc-price">${wearing ? 'With you ✓' : has ? (p.price ? 'Owned' : 'Free') : '🪙 ' + fmtCoins(p.price)}</span>`;
+    c.onclick = () => { petSel = p.id; pets(); };
+    g.append(c);
+  }
+  petStage.show(petSel, 'idle');
+  const p = PETS[petSel], has = !p.price || owned[petItem(p.id)], wearing = S.get('pet') === p.id, info = $('#petInfo');
+  info.innerHTML = `<h3>${p.icon} ${esc(p.name)}</h3><div class="dim small">${p.fly ? 'Flies beside you' : 'Walks along with you'} · dances when you dance</div><div class="row" style="gap:.5rem;margin-top:.6rem;flex-wrap:wrap"></div>`;
+  const row = info.querySelector('.row');
+  if (wearing) row.append(btn('Leave at home', 'ghost', () => { S.set('pet', ''); toast(`${p.name} is staying home`); pets(); }));
+  else if (has) row.append(btn('Take with me', 'primary', () => { S.set('pet', p.id); toast(`${p.name} will follow you in every game! 🐾`, { kind: 'good' }); petStage.show(p.id, 'dance'); pets(); }));
+  else row.append(btn(`Adopt for 🪙 ${fmtCoins(p.price)}`, 'primary', () => buyPet(p)));
+  row.append(btn('▶ Trick', 'ghost', () => petStage.show(p.id, Math.random() < 0.5 ? 'dance' : 'gesture-positive')));
+}
+async function buyPet(p) {
+  if (OFFLINE) return toast('Sign in to adopt pets.');
+  const ok = await confirmPurchase({ title: p.name, subtitle: 'Pet from the Playerr Shop', icon: p.icon, price: p.price,
+    perks: ['Follows you in every game', 'Other players see it too', 'Press P for tricks', 'Yours to keep forever'], note: 'Shop purchases are final and can’t be undone.' });
+  if (!ok) return;
+  try { await buyAvatar(petItem(p.id), p.price); owned[petItem(p.id)] = true; S.set('pet', p.id); toast(`You adopted ${p.name}! It’ll follow you in every game. 🐾`, { kind: 'good' }); petStage.show(p.id, 'dance'); pets(); }
+  catch (e) { toast('Couldn’t adopt it: ' + (/permission/i.test(e.message) ? 'the purchase was refused.' : e.message), { kind: 'bad' }); }
 }
 
 async function passes() {

@@ -109,6 +109,7 @@ await game.wait(seconds) · game.after(seconds, fn) · game.every(seconds, fn) �
 game.player: .position .health .name · teleport(x,y,z) setSpeed(n) setJump(n) respawn() kill() damage(n) heal(n) setCheckpoint(part)
 game.notify(text, secs) · game.showText(text, secs) · game.chat(text) · game.stat(name, value) · game.sound('coin'|'win'|'hit'|'jump'|'click'|'splash'|'error')
 game.setTime(hours) · game.setGravity(n) · print(...)
+Weather events: game.weather("rain"|"snow"|"fireflies"|"clear") · game.storm(seconds) · game.lightning() · game.earthquake(seconds, strength) · game.blackout(on) · game.fog(0-10) · game.wind(0-8)
 
 Rules:
 - Scripts run once at start; loops MUST contain "await game.wait(...)" or use game.every, or the game stops the script.

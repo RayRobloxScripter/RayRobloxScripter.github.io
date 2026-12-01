@@ -16,6 +16,7 @@ import { Input } from '../engine/input.js';
 import { TouchControls } from '../engine/touch.js';
 import { Player } from '../engine/player.js';
 import { Audio } from '../engine/audio.js';
+import { WeatherFX } from '../engine/weather-fx.js';
 import { preload, EMOTES, emoteItem } from '../engine/character.js';
 import { Tools } from '../engine/tools.js';
 import { GuiLayer } from '../core/gui.js';
@@ -31,6 +32,7 @@ import { serverKey, pickServer, joinProblem, getServer, watchServer, setMeta, Se
 import { listFriends } from '../core/friends.js';
 import { reportDialog, isAdmin } from '../core/moderation.js';
 import { StreamCaster, StreamViewer, streamBlocked } from '../engine/stream.js';
+import { Pet, PETS, petItem } from '../engine/pets.js';
 import { val } from '../core/firebase.js';
 
 const qs = new URLSearchParams(location.search);
@@ -91,6 +93,12 @@ async function main() {
     health: h => hud.health(h),
   } });
   await player.character.ready;
+  // my pet (Avatar Shop → Pets): follows me; P = a trick (everyone sees it)
+  let petId = PETS[S.get('pet')] ? S.get('pet') : null;
+  let myPet = petId ? new Pet(world.scene, petId, { physics: world.physics, terrain: world.terrain }) : null;
+  // only a pet you actually own (or a free one) comes along
+  if (petId && PETS[petId].price && !OFFLINE) ownedAvatars().then(o => { if (!o[petItem(petId)]) { myPet?.dispose(); myPet = null; petId = null; } }).catch(() => {});
+  let petTricks = 0;
   const labels = new CSS2DRenderer({ element: $('#labels') });
   const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
 
@@ -103,7 +111,8 @@ async function main() {
   });
   let channelRef = null;
   // scripts (started once we know who's in the server)
-  const scripts = new ScriptHost(world, { player, audio, playerName: ME.profile.username, hud, log: (k, t, line) => { if (k === 'error') { console.warn('[Room script]', t, line ? 'line ' + line : ''); if (src.test) hud.notify('Script error' + (line ? ' (line ' + line + ')' : '') + ': ' + t); } } });
+  const weatherFx = new WeatherFX(world, { audio, cam });
+  const scripts = new ScriptHost(world, { player, audio, wx: weatherFx, playerName: ME.profile.username, hud, log: (k, t, line) => { if (k === 'error') { console.warn('[Room script]', t, line ? 'line ' + line : ''); if (src.test) hud.notify('Script error' + (line ? ' (line ' + line + ')' : '') + ': ' + t); } } });
 
   // the room's screen UI (Studio → UI); scripts change it and hear about clicks
   const gui = new GuiLayer($('#gui'), world.def.gui, { onClick: name => scripts.guiClicked(name) });
@@ -271,7 +280,7 @@ async function main() {
   hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta, get caster() { return caster; } });
   // 🔴 Go live: stream this game (not from Studio tests, private rooms or private servers)
   if (mp) {
-    caster = new StreamCaster({ world, player, mp, tools, me: ME, src, sk, sid, cars, avatar });
+    caster = new StreamCaster({ world, player, mp, tools, me: ME, src, sk, sid, cars, avatar, pet: () => (petId ? { pt: petId, pk: petTricks } : {}) });
     const liveBtn = $('#liveBtn'), badge = $('#liveBadge');
     liveBtn.classList.remove('hide');
     const paint = n => { badge.classList.toggle('hide', !caster.live); liveBtn.classList.toggle('on', caster.live); liveBtn.title = caster.live ? 'Stop streaming' : 'Go live'; badge.innerHTML = `<span class="live-dot"></span>LIVE · 👁 ${n ?? caster.viewers}`; };
@@ -332,6 +341,7 @@ async function main() {
       if (spec.target && (k === 'ArrowLeft' || k === 'ArrowRight')) { spec.next(k === 'ArrowLeft' ? -1 : 1); continue; }
       tools.key(k);
       if (k === 'KeyG') hud.emoteWheel();
+      if (k === 'KeyP' && myPet) { myPet.trick(); petTricks++; }
       if (k === 'KeyE') cars.toggleSeat();
       if (k === 'KeyR' && cars.mine?.car.fuel <= 0) cars.tow();
     }
@@ -347,7 +357,9 @@ async function main() {
     safe('npcs', () => npcs.update(dt));
     safe('joints', () => world.joints?.update(dt, player));
     safe('world', () => world.update(dt, player.body.pos));
-    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState() }); });
+    safe('weather', () => weatherFx.update(dt));
+    safe('pet', () => myPet?.update(dt, { pos: player.body.pos, yaw: player.yaw, speed: Math.hypot(player.body.vel.x, player.body.vel.z), emote: player.character.emoting, hidden: player.inCar || !player.character.root.visible }));
+    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState(), pt: petId || null, pk: petTricks }); });
     safe('seats', () => cars.poseRemotes(mp));
     safe('stream', () => caster?.tick());
     world.render(dt);

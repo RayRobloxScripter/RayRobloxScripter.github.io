@@ -18,6 +18,7 @@ export const SETTINGS = [
   // Avatar
   { key: 'avatarModel', cat: 'avatar', kind: 'select', def: 'soldier', label: 'Character', options: opt(['soldier', 'Vanguard (realistic armour)'], ['michelle', 'Michelle'], ['avatar', 'Riley (realistic)'], ['vegas', 'Big Vegas'], ['clown', 'Clown'], ['goblin', 'Goblin'], ['xbot', 'X Bot']) },
   { key: 'avatarSkin', cat: 'hidden', kind: 'text', def: '', label: 'Equipped shop avatar' },   // set from the Avatar Shop
+  { key: 'pet', cat: 'hidden', kind: 'text', def: '', label: 'Equipped pet' },                     // set from the Avatar Shop → Pets
   { key: 'avatarTint', cat: 'avatar', kind: 'color', def: '#ffffff', label: 'Outfit tint' },
   { key: 'avatarHeight', cat: 'avatar', kind: 'range', def: 1.0, min: 0.85, max: 1.15, step: 0.01, label: 'Height', fmt: v => Math.round(v * 180) + ' cm' },
   // Performance

@@ -134,3 +134,6 @@ html.is-mobile .spec-bar { bottom: calc(210px + env(safe-area-inset-bottom)); }
 .watch-wait { position: fixed; inset: auto 0 45% 0; text-align: center; z-index: 20; color: #fff; font-weight: 600; text-shadow: 0 2px 8px #000; display: flex; justify-content: center; gap: .5rem; align-items: center; }
 .watch-wait .ai-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; border-right-color: transparent; animation: aiSpin .8s linear infinite; }
 @keyframes aiSpin { to { transform: rotate(1turn); } }
+
+/* lightning flash (weather events from room scripts) */
+.wx-flash { position: fixed; inset: 0; background: #eef3ff; opacity: 0; pointer-events: none; z-index: 19; mix-blend-mode: screen; }

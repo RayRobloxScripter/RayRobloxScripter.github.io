@@ -33,7 +33,12 @@ export class ScriptHost {
   post(m) { this.worker?.postMessage(m); }
   tick() {
     if (!this.worker) return;
-    if (performance.now() - this.pong > 4000) {
+    // the browser slows or pauses this tab while it's in the background: that's not the script's fault, so
+    // don't count the time our own ticks were held up
+    const now = performance.now();
+    if (this.lastTick && now - this.lastTick > 1500) this.pong = now;
+    this.lastTick = now;
+    if (now - this.pong > 4000) {
       this.stop(); this.h.log?.('error', 'Script stopped: it stopped responding (probably an endless loop without game.wait).');
       return;
     }
@@ -67,6 +72,7 @@ export class ScriptHost {
         if (m.time != null && isFinite(m.time)) W.env.setTime(m.time);
         if (m.gravity != null && isFinite(m.gravity)) W.physics.gravity = Math.max(0, Math.min(200, m.gravity));
         break;
+      case 'wx': this.h.wx?.run(m); break;
       case 'ui':
         if (m.op === 'notify') this.h.hud?.notify(m.text, m.s);
         else if (m.op === 'big') this.h.hud?.big(m.text, m.s);
@@ -158,6 +164,8 @@ Screen and sound:
   game.notify('Hello!') · game.showText('YOU WIN', 3) · game.chat('System message') · game.stat('Coins', 5)
   game.sound('coin' | 'win' | 'hit' | 'jump' | 'click' | 'splash' | 'error')
 World: game.setTime(18.5) · game.setGravity(24)
+Weather: game.weather('rain' | 'snow' | 'fireflies' | 'clear') · game.storm(30) (rain, wind, lightning; game.storm(false) ends it)
+  game.lightning() · game.earthquake(5, 1.5) (seconds, strength 0.1–5) · game.blackout(true | false) · game.fog(3) (0–10) · game.wind(4) (0–8)
 Multiplayer (everyone in this server runs the same script; let the host run the game):
   game.me → {id, name} · game.players() → [{id, name, position, isHost, isMe}] · game.playerCount · game.playerNamed('Ann')
   game.isHost · game.onBecomeHost(fn) · game.onPlayerJoin(p => …) · game.onPlayerLeave(p => …)

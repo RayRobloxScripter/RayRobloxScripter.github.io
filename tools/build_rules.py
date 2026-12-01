@@ -36,7 +36,8 @@ OWN_DATA_OWNER = _own_expr("data.child('owner').val()")
 SKIN_PRICES = {"gold_vanguard": 500, "shadow_ninja": 300, "angel": 750, "royal_riley": 600, "captain_vegas": 250,
                "lava_goblin": 400, "frost_bot": 350, "chrome_bot": 450, "astronaut": 650, "neon_jester": 300,
                # paid emotes (js/engine/character.js EMOTES with a price) are bought the same way
-               "emote_cheer": 150, "emote_salute": 100, "emote_shrug": 100, "emote_flex": 200, "emote_dab": 250}
+               "emote_cheer": 150, "emote_salute": 100, "emote_shrug": 100, "emote_flex": 200, "emote_dab": 250,
+               "pet_caterpillar": 100, "pet_pig": 150, "pet_cow": 150, "pet_hog": 200, "pet_beaver": 200, "pet_crab": 200, "pet_dog": 250, "pet_cat": 250, "pet_bee": 250, "pet_fox": 300, "pet_penguin": 300, "pet_koala": 300, "pet_deer": 300, "pet_fish": 300, "pet_monkey": 350, "pet_parrot": 350, "pet_panda": 400, "pet_giraffe": 400, "pet_elephant": 450, "pet_polar": 450, "pet_lion": 500, "pet_tiger": 500}
 def N(k): return f"newData.child('{k}').val()"
 def D(k): return f"data.child('{k}').val()"
 RN = "newData.parent().parent()"                         # the whole database after the write (from wallet/$pid)

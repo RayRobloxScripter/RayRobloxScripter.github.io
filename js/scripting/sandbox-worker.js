@@ -186,6 +186,14 @@ const game = {
   sound(kind) { send({ t: 'sound', kind: String(kind) }); },
   setTime(h) { send({ t: 'env', time: Number(h) }); },
   setGravity(g) { send({ t: 'env', gravity: Number(g) }); },
+  // weather events (on each player's screen; everyone runs the script, so they all see it)
+  weather(kind) { send({ t: 'wx', op: 'weather', v: String(kind || 'clear') }); },
+  storm(seconds = 30, lightning = true) { send({ t: 'wx', op: 'storm', v: seconds === false ? false : Number(seconds), lightning: lightning !== false }); },
+  lightning() { send({ t: 'wx', op: 'lightning' }); },
+  earthquake(seconds = 4, strength = 1) { send({ t: 'wx', op: 'quake', v: Number(seconds), s: Number(strength) }); },
+  blackout(on = true) { send({ t: 'wx', op: 'blackout', v: !!on }); },
+  fog(amount = 1) { send({ t: 'wx', op: 'fog', v: Number(amount) }); },
+  wind(strength = 1) { send({ t: 'wx', op: 'wind', v: Number(strength) }); },
   log: (...a) => send({ t: 'log', text: a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ') }),
 
   // an NPC character: game.npc('Monster', { model: 'clown', color: '#7a0000', scale: 1.15, position: [0, 0, 0], speed: 6 })

@@ -162,7 +162,7 @@ export class World {
     }
   }
   update(dt, focus) {
-    this.t += dt; windUniform.value = this.t; tickRipples(this.t);
+    this.t += dt; this.windT = (this.windT || 0) + dt * (this.windScale ?? 1); windUniform.value = this.windT; tickRipples(this.t);
     this.env.update(focus, this.camera.position.distanceTo(focus));
     this.clouds?.update(dt, this.camera.position, this.env);
     this.renderer.cinematic?.update(this.camera, this.env);
