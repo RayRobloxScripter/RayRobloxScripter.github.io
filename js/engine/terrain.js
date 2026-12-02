@@ -146,13 +146,13 @@ export class Terrain {
     const desert = this.type === 'desert';
     const g = desert ? proc('sand') : { map: photo('textures/terrain/grasslight-big.jpg', 'grass'), normalMap: proc('grass').normalMap };
     const rock = proc('rock'), sand = proc('sand'), snow = proc('snow');
-    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, color: this.tint?.all || '#ffffff' });
     const u = {
       tG: { value: g.map }, tGN: { value: g.normalMap }, tR: { value: rock.map }, tRN: { value: rock.normalMap },
       tS: { value: sand.map }, tSN: { value: sand.normalMap }, tW: { value: snow.map },
       uWater: { value: this.water }, uSnow: { value: this.snow },
       tP: { value: this.paintTexture() }, uPaint: { value: new THREE.Vector3(this.ec, this.pO, this.pW) },
-      uGTint: { value: new THREE.Color(desert ? '#e2b48a' : '#ffffff') }, uRTint: { value: new THREE.Color(desert ? '#c27a52' : this.type === 'alpine' ? '#a9a6a4' : '#b8aa98') },
+      uGTint: { value: new THREE.Color(this.tint?.grass || (desert ? '#e2b48a' : '#ffffff')) }, uRTint: { value: new THREE.Color(this.tint?.rock ? this.tint.rock : desert ? '#c27a52' : this.type === 'alpine' ? '#a9a6a4' : '#b8aa98') },
     };
     m.userData.u = u;
     if (GPU.webgpu) return terrainNodes(m, u);
@@ -206,7 +206,8 @@ export class Terrain {
   scatterOK(x, z, kind) {
     const h = this.heightAt(x, z), up = this.normalAt(x, z).y;
     if (h < this.water + 3 || up < 0.86) return null;
-    if (kind === 'pine' && h > this.snow + 20) return null;
+    if (kind === 'pine' && h > Math.max(this.snow, 175) + 20) return null;
+    if (kind === 'palm' && h > 22) return null;
     if (kind === 'broad' && (this.type !== 'island' || h > 70)) return null;
     for (const f of this.flats) if (Math.hypot(x - f.x, z - f.z) < f.r + 6) return null;
     return h;

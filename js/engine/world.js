@@ -44,11 +44,11 @@ export class World {
     progress(0.25, 'Shaping the land…');
     const base = d.base;
     if (['island', 'alpine', 'desert', 'flat'].includes(base)) {
-      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: base === 'flat' ? Math.min(q.terrainSeg, 300) : q.terrainSeg, sculpt: d.env.sculpt, paint: d.env.paint });
+      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: base === 'flat' ? Math.min(q.terrainSeg, 300) : q.terrainSeg, sculpt: d.env.sculpt, paint: d.env.paint, ...(d.env.snow != null ? { snow: d.env.snow } : {}), tint: d.env.tint });
       this.scene.add(this.terrain.mesh);
     }
     const waterLevel = base === 'alpine' || base === 'flat' ? this.terrain.water : base === 'desert' ? null : base === 'island' || base === 'ocean' || d.env.water != null ? (d.env.water ?? 0) : null;
-    if (waterLevel != null && d.env.water !== false) this.water = createWater(this.scene, q, { level: waterLevel, color: base === 'alpine' ? 0x0d3b40 : 0x0b3d4c });
+    if (waterLevel != null && d.env.water !== false) this.water = createWater(this.scene, q, { level: waterLevel, color: d.env.sea ? new THREE.Color(d.env.sea).getHex() : base === 'alpine' ? 0x0d3b40 : 0x0b3d4c });
     if (base === 'baseplate') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Baseplate', locked: true, pos: [0, -0.5, 0], size: [512, 1, 512], material: 'grass', color: '#7fa34f' });
     if (base === 'city') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Ground', locked: true, pos: [0, -0.5, 0], size: [600, 1, 600], material: 'asphalt', color: '#5a5d63', wet: d.env.weather === 'rain', reflectance: d.env.weather === 'rain' ? 0.5 : 0 });
     await frame();
@@ -58,7 +58,7 @@ export class World {
       const k = this.mode === 'studio' ? 0.5 : 1;
       this.forest = new Forest(this.scene, this.terrain, {
         broad: Math.round((v.broad ?? (base === 'island' ? 700 : 0)) * q.trees * k), pine: Math.round((v.pine ?? (base === 'alpine' ? 1400 : 0)) * q.trees * k),
-        rocks: Math.round((v.rocks ?? (base === 'flat' ? 0 : 160)) * q.trees * k), seed: d.env.seed ?? 3, shadows: q.shadows,
+        rocks: Math.round((v.rocks ?? (base === 'flat' ? 0 : 160)) * q.trees * k), seed: d.env.seed ?? 3, shadows: q.shadows, palm: Math.round((v.palm ?? 0) * q.trees * k), leaf: v.leaf, frost: v.frost, spots: v.spots,
       });
     }
     this.physics = new Physics({ terrain: this.terrain, water: this.water, voidY: d.env.voidY ?? -120, gravity: d.env.gravity ?? 24 });
@@ -70,6 +70,7 @@ export class World {
     for (const pc of this.parts.values()) if (pc.collider === true) pc.collider = this.physics.add(pc.mesh, pc.data);
     if (this.terrain && this.mode === 'play') {
       this.grass = new Grass(this.scene, this.terrain, q.grass * (d.env.veg?.grass ?? 1), q.preset === 'ultra' ? 70 : 56);
+      if (this.grass.mesh && d.env.tint?.blade) this.grass.mesh.material.color.set(d.env.tint.blade);
       this.grass.blocked = (x, y, z) => this.physics.covers(x, y, z);
     }
     this.weather = new Weather(this.scene, d.env.weather, q);

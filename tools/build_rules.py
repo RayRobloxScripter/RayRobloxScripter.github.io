@@ -38,7 +38,9 @@ SKIN_PRICES = {"gold_vanguard": 500, "shadow_ninja": 300, "angel": 750, "royal_r
                # paid emotes (js/engine/character.js EMOTES with a price) are bought the same way
                "emote_cheer": 150, "emote_salute": 100, "emote_shrug": 100, "emote_flex": 200, "emote_dab": 250,
                # things for your house (js/core/home-catalog.js)
-               "home_sofa_03": 150, "home_modern_arm_chair_01": 80, "home_mid_century_lounge_chair": 120, "home_modern_coffee_table_02": 60, "home_modern_wooden_cabinet": 120, "home_steel_frame_shelves_03": 90, "home_tvflat": 200, "home_gothicbed_01": 200, "home_vintage_day_bed": 80, "home_drawer_cabinet": 100, "home_wardrobe": 60, "home_ornate_mirror_01": 40, "home_island": 100, "home_round_wooden_table_01": 60, "home_woodenchair_01": 50, "home_bar_chair_round_01": 40, "home_chandelier_03": 250, "home_ceiling_fan": 60, "home_industrial_pipe_lamp": 30, "home_brass_vase_02": 30, "home_marble_bust_01": 120, "home_horse_statue_01": 40, "home_concrete_cat_statue": 30, "home_fancy_picture_frame_02": 60, "home_mantel_clock_01": 40, "home_vintage_grandfather_clock_01": 150, "home_fireplace": 180, "home_classic_laptop": 50, "home_gaming_console": 80, "home_boombox": 40, "home_dartboard": 20, "home_piano": 400, "home_pooltable": 300, "home_stone_fire_pit": 60, "home_hottub": 350,
+               "home_sofa_03": 150, "home_modern_arm_chair_01": 80, "home_mid_century_lounge_chair": 120, "home_modern_coffee_table_02": 60, "home_modern_wooden_cabinet": 120, "home_steel_frame_shelves_03": 90, "home_tvflat": 200, "home_gothicbed_01": 200, "home_vintage_day_bed": 80, "home_drawer_cabinet": 100, "home_wardrobe": 60, "home_ornate_mirror_01": 40, "home_island": 100, "home_round_wooden_table_01": 60, "home_woodenchair_01": 50, "home_bar_chair_round_01": 40, "home_chandelier_03": 250, "home_ceiling_fan": 60, "home_industrial_pipe_lamp": 30, "home_brass_vase_02": 30, "home_marble_bust_01": 120, "home_horse_statue_01": 40, "home_concrete_cat_statue": 30, "home_fancy_picture_frame_02": 60, "home_mantel_clock_01": 40, "home_vintage_grandfather_clock_01": 150, "home_fireplace": 180, "home_classic_laptop": 50, "home_gaming_console": 80, "home_boombox": 40, "home_dartboard": 20, "home_piano": 400, "home_pooltable": 300, "home_stone_fire_pit": 60, "home_hottub": 350, "home_cornersofa": 120, "home_loungepod": 110, "home_glasstable": 50, "home_nesttables": 40, "home_tvbig": 350, "home_soundbar": 40, "home_slats": 60, "home_flamewall": 200, "home_glowbed": 180, "home_nightcube": 30, "home_vanity": 80, "home_rail": 20, "home_hood": 40, "home_waterfall": 180, "home_marbletable": 160, "home_coffeemachine": 60, "home_winefridge": 90, "home_tub": 120, "home_shower": 90, "home_glowmirror": 50, "home_arclamp": 70, "home_ringlight": 90, "home_linear": 60, "home_hexlights": 100, "home_glowcube": 25, "home_olive": 50, "home_ringsculpture": 70, "home_aquarium": 260, "home_robovac": 60, "home_gamingdesk": 280, "home_gamingchair": 60, "home_arcade": 220, "home_treadmill": 140, "home_towerspeaker": 70, "home_pingpong": 150, "home_toolchest": 50, "home_tyrerack": 40, "home_workbench": 60, "home_ebike": 120, "home_firetable": 130, "home_bbq": 140, "home_parasol": 50, "home_daybed": 160,
+               # houses and surroundings (js/worlds/homes.js)
+               "house_pavilion": 500, "house_skyline": 500, "house_lodge": 500, "house_loft": 500, "henv_forest": 50, "henv_autumn": 50, "henv_blossom": 50, "henv_tropic": 50, "henv_winter": 50, "henv_night": 50,
                "pet_caterpillar": 100, "pet_pig": 150, "pet_cow": 150, "pet_hog": 200, "pet_beaver": 200, "pet_crab": 200, "pet_dog": 250, "pet_cat": 250, "pet_bee": 250, "pet_fox": 300, "pet_penguin": 300, "pet_koala": 300, "pet_deer": 300, "pet_fish": 300, "pet_monkey": 350, "pet_parrot": 350, "pet_panda": 400, "pet_giraffe": 400, "pet_elephant": 450, "pet_polar": 450, "pet_lion": 500, "pet_tiger": 500}
 def N(k): return f"newData.child('{k}').val()"
 def D(k): return f"data.child('{k}').val()"
@@ -124,6 +126,12 @@ STREAM_OK = ("(newData.child('rk').val().beginsWith('w_') || (root.child('rooms/
 RESERVED = ["playerr", "playerrofficial", "official", "admin", "administrator", "moderator", "mod", "staff", "support", "help",
             "dash", "system", "root", "owner", "security", "team", "playerr_team", "playerrstaff", "playerr_support"]
 
+# who gets into a room or house that isn't public (js/core/access.js): friends (this browser's player is on the owner's
+# friends list), or a link (this browser has shown the owner's current secret key). Every path is checked to exist first.
+def FRIEND_OF(pid): return f"(root.child('pidOf/' + auth.uid).exists() && root.child('friends/' + {pid} + '/' + root.child('pidOf/' + auth.uid).val()).exists())"
+def HAS_LINK(i): return f"(root.child('linkKey/' + {i}).exists() && root.child('linkIn/' + {i} + '/' + auth.uid).val() === root.child('linkKey/' + {i}).val())"
+ROOMV = "root.child('rooms/' + $rid)"
+LINK_OWNER = "(($id.beginsWith('h_') && " + OWN("$id.replace('h_', '')") + ") || (!$id.beginsWith('h_') && " + ROOM_OWNER("$id") + "))"
 rules = {
   "rules": {
     ".read": False, ".write": False,
@@ -150,7 +158,8 @@ rules = {
     "status": {".read": SIGNED, "$pid": {".write": OWN("$pid")}},
     "rooms": {".read": SIGNED, ".indexOn": ["nameLower", "visits", "createdAt", "owner"], "$rid": {
       ".write": f"({LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME})) && " + NOT_BANNED("newData.child('owner').val()") + ") || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && " + OWN("newData.child('editor').val()") + " && " + NOT_BANNED("newData.child('editor').val()") + ")",
-      ".validate": "(!data.exists() || newData.child('owner').val() === data.child('owner').val()) && (newData.child('modHidden').val() === data.child('modHidden').val() || " + ADMIN + ")",
+      ".validate": "(!data.exists() || newData.child('owner').val() === data.child('owner').val()) && (newData.child('modHidden').val() === data.child('modHidden').val() || " + ADMIN + ") && (!data.exists() || (newData.child('public').val() === data.child('public').val() && newData.child('access').val() === data.child('access').val()) || " + OWN("data.child('owner').val()") + ")",
+      "access": {".validate": "newData.isString() && newData.val().matches(/^(public|link|friends|private)$/)"},
       "name": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 50"},
       "desc": {".validate": "newData.isString() && newData.val().length <= 1000"},
       "thumb": {".validate": "newData.isString() && newData.val().length < 160000"},
@@ -158,7 +167,8 @@ rules = {
       "visits": {".write": SIGNED, ".validate": "newData.isNumber() && ((!data.exists() && (newData.val() === 0 || newData.val() === 1)) || newData.val() === data.val() + 1)"},
       "likes": {".write": SIGNED, ".validate": "newData.isNumber() && newData.val() >= 0 && ((!data.exists() && newData.val() <= 1) || newData.val() === data.val() + 1 || newData.val() === data.val() - 1)"}}},
     "roomData": {"$rid": {
-      ".read": f"auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || {ROOM_OWNER('$rid')} || root.child('roomCollab/' + $rid).exists())",
+      ".read": f"auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || {ROOM_OWNER('$rid')} || (root.child('pidOf/' + auth.uid).exists() && root.child('roomCollab/' + $rid + '/' + root.child('pidOf/' + auth.uid).val()).exists())"
+               f" || ({ROOMV}.child('access').val() === 'link' && {HAS_LINK('$rid')}) || ({ROOMV}.child('access').val() === 'friends' && {FRIEND_OF(ROOMV + chr(46) + 'child(' + chr(39) + 'owner' + chr(39) + ').val()')}))",
       ".write": f"({LINKED} && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === {ME}) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === {ME}))) || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && " + OWN("newData.child('editor').val()") + ")",
       ".validate": "newData.child('json').isString() && newData.child('json').val().length < 2500000 && newData.child('script').isString() && newData.child('script').val().length < 100000"}},
     "roomLikes": {"$rid": {"$pid": {".read": SIGNED, ".write": OWN("$pid"), ".validate": "newData.val() === true"}}},
@@ -215,10 +225,13 @@ rules = {
     "vehicles": {"$rid": {".read": SIGNED, "$car": {".write": LINKED, ".validate": "newData.hasChildren(['t'])"}}},
     # houses (js/pages/play.js ?house=): the owner writes it; others may look at it depending on who it's open to
     "houses": {"$pid": {
-      ".read": f"{OWN('$pid')} || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() !== 'private' && root.child('friends/' + $pid + '/' + root.child('pidOf/' + auth.uid).val()).exists())))",
+      ".read": f"{OWN('$pid')} || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() === 'link' && {HAS_LINK(chr(39) + 'h_' + chr(39) + ' + $pid')}) || ((data.child('access').val() === 'friends' || !data.child('access').exists()) && {FRIEND_OF('$pid')})))",
       ".write": OWN("$pid"),
-      "d": {".validate": "newData.isString() && newData.val().length < 120000"}, "access": {".validate": "newData.isString() && newData.val().matches(/^(public|friends|private)$/)"},
+      "d": {".validate": "newData.isString() && newData.val().length < 250000"}, "access": {".validate": "newData.isString() && newData.val().matches(/^(public|link|friends|private)$/)"},
       "n": {".validate": "newData.isString() && newData.val().length <= 20"}, "name": {".validate": "newData.isString() && newData.val().length <= 40"}, "t": {".validate": "newData.isNumber()"}, "$other": {".validate": False}}},
+    # secret links: only the owner can read the key; a browser can only hand in the right one (so it can't be guessed or listed)
+    "linkKey": {"$id": {".read": LINK_OWNER, ".write": LINK_OWNER, ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{16,40}$/)"}},
+    "linkIn": {"$id": {"$uid": {".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid && (!newData.exists() || newData.val() === root.child('linkKey/' + $id).val())"}}},
     # which player a browser is playing as (only its own, and only one it owns): lets the rules check friends
     "pidOf": {"$uid": {".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid && (!newData.exists() || " + OWN("newData.val()") + ")", ".validate": "newData.isString()"}},
     # saved data for room scripts (game.data): each player's own values per game, and leaderboards

@@ -7,6 +7,7 @@ import * as S from '../core/settings-store.js';
 import { applyDeviceClass, isMobile } from '../core/device.js';
 import { renderNav } from '../core/nav.js';
 import { getRoom, getRoomData, saveRoom, byOwner, deleteRoom } from '../core/rooms.js';
+import { accessOf, accessLabel, accessRows, linkBox } from '../core/access.js';
 import { canvasThumb } from '../core/images.js';
 import { PREMADE, TEMPLATES, GAME_TEMPLATES, premade, thumbFor } from '../worlds/index.js';
 import { Editor } from '../studio/editor.js';
@@ -63,7 +64,7 @@ async function dashboard() {
   rooms.forEach(rm => {
     const c = el('div', { class: 'rcard' });
     c.innerHTML = `<div class="rthumb" style="background-image:url('${esc(rm.thumb || '')}')"></div><div class="rbody"><div class="rname">${esc(rm.name)}</div>
-      <div class="rmeta"><span>${rm.public === false ? '🔒 Private' : '🌍 Public'}</span><span>${fmtCount(rm.visits)} visits</span><span>${timeAgo(rm.updatedAt)}</span></div>
+      <div class="rmeta"><span>${accessLabel(accessOf(rm))}</span><span>${fmtCount(rm.visits)} visits</span><span>${timeAgo(rm.updatedAt)}</span></div>
       <div class="row" style="margin-top:.5rem"><a class="btn sm primary" href="/studio.html?room=${rm.id}">Edit</a><a class="btn sm ghost" href="/room.html?id=${rm.id}">View</a><button class="btn sm ghost del">Delete</button></div></div>`;
     c.querySelector('.del').onclick = async () => {
       if (!(await confirmBox('Delete this room?', `“${rm.name}” and all its photos will be permanently deleted. This can’t be undone.`, 'Delete', true))) return;
@@ -76,15 +77,15 @@ async function dashboard() {
 /* ---------- the editor ---------- */
 async function openEditor() {
   document.documentElement.classList.add('studio');
-  let roomId = qs.get('room'), meta = { name: 'Untitled room', desc: '', public: true, maxPlayers: 20 }, def, script = '';
+  let roomId = qs.get('room'), meta = { name: 'Untitled room', desc: '', access: 'public', maxPlayers: 20 }, def, script = '';
   app.innerHTML = `<div class="gate soft"><div class="gate-card">${spinner('Opening Studio…')}</div></div>`;
   try {
     if (roomId) {
       const room = await getRoom(roomId);
       if (!room) throw new Error('That room doesn’t exist.');
       if (room.owner !== ME.pid && !(await isCollaborator(roomId))) throw new Error('You can only edit your own rooms, or rooms you were added to with Team Create.');
-      const data = await getRoomData(roomId);
-      meta = { name: room.name, desc: room.desc, public: room.public !== false, maxPlayers: room.maxPlayers || 20, thumb: room.thumb };
+      const data = await getRoomData(roomId, room);
+      meta = { name: room.name, desc: room.desc, access: accessOf(room), mine: room.owner === ME.pid, maxPlayers: room.maxPlayers || 20, thumb: room.thumb };
       def = data || { base: 'baseplate', parts: [] }; script = data?.script || '';
     } else if (qs.get('copy')) {
       const w = premade(qs.get('copy')); if (!w) throw new Error('Unknown world.');
@@ -280,12 +281,12 @@ async function openEditor() {
     const body = el('div');
     body.innerHTML = `<label class="dim small">Name</label><input class="input" id="pn" maxlength="50" value="${esc(meta.name)}">
       <label class="dim small" style="display:block;margin-top:.8rem">Description</label><textarea class="input" id="pd" rows="3" maxlength="1000" placeholder="What can people do here?">${esc(meta.desc || '')}</textarea>
-      <div class="row" style="margin-top:.8rem;justify-content:space-between"><label for="pp">Public — anyone can find and play it</label><label class="switch"><input type="checkbox" id="pp" ${meta.public ? 'checked' : ''}><i></i></label></div>
+      ${meta.mine === false ? `<p class="dim small" style="margin:.8rem 0 0">${accessLabel(meta.access)} · only the room’s owner can change who gets in</p>` : `<div class="dim small" style="margin-top:.8rem">Who can play it</div>${accessRows(meta.access)}`}
       <div class="row" style="margin-top:.6rem;justify-content:space-between"><label for="pm">Max players</label><input class="input" type="number" id="pm" min="1" max="30" value="${meta.maxPlayers}" style="width:90px"></div>`;
     modal({ title: andSave || roomId ? 'Publish room' : 'Room details', body, actions: [{ label: 'Cancel' }, { label: andSave || !roomId ? 'Save & publish' : 'Save', primary: true, onClick: async (close, btn) => {
       const name = body.querySelector('#pn').value.trim();
       if (name.length < 2) { toast('Give your room a name'); return false; }
-      meta = { ...meta, name, desc: body.querySelector('#pd').value.trim(), public: body.querySelector('#pp').checked, maxPlayers: Number(body.querySelector('#pm').value) || 20 };
+      meta = { ...meta, name, desc: body.querySelector('#pd').value.trim(), access: body.querySelector('input[name=acc]:checked')?.value || meta.access, maxPlayers: Number(body.querySelector('#pm').value) || 20 };
       $('#title').textContent = meta.name;
       if (OFFLINE) { await save(); return; }
       btn.disabled = true;
@@ -294,7 +295,8 @@ async function openEditor() {
         roomId = await saveRoom(roomId, meta, worldData(), script);
         history.replaceState(null, '', '/studio.html?room=' + roomId); startTeam();
         ed.dirty = false; localStorage.removeItem(draftKey);
-        toast(meta.public ? 'Published! Anyone can play it now.' : 'Saved as a private room.', { kind: 'good', actions: [{ label: 'View room', primary: true, onClick: () => open('/room.html?id=' + roomId, '_blank') }] });
+        if (meta.access === 'link' && meta.mine !== false) setTimeout(() => modal({ title: '🔗 Send people this link', body: linkBox({ id: roomId, url: k => `${location.origin}/room.html?id=${roomId}&k=${k}` }), actions: [{ label: 'Done', primary: true }] }), 250);
+        toast({ public: 'Published! Anyone can play it now.', link: 'Published! Anyone with the link can play it.', friends: 'Published for your friends.', private: 'Saved as a private room.' }[meta.access], { kind: 'good', actions: [{ label: 'View room', primary: true, onClick: () => open('/room.html?id=' + roomId, '_blank') }] });
       } catch (e) { toast('Couldn’t publish: ' + e.message, { kind: 'bad' }); btn.disabled = false; return false; }
     } }] });
   }
@@ -311,7 +313,7 @@ async function openEditor() {
   // offer to restore an unsaved draft
   try {
     const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
-    if (d && d.at && !roomId) toast('You have an unsaved draft from ' + timeAgo(d.at) + '.', { actions: [{ label: 'Discard', onClick: () => localStorage.removeItem(draftKey) }, { label: 'Restore', primary: true, onClick: async () => { meta = d.meta; script = d.script; await ed.rebuild(d.world, () => {}); mountPanels(); code.refresh(); $('#title').textContent = meta.name; } }] });
+    if (d && d.at && !roomId) toast('You have an unsaved draft from ' + timeAgo(d.at) + '.', { actions: [{ label: 'Discard', onClick: () => localStorage.removeItem(draftKey) }, { label: 'Restore', primary: true, onClick: async () => { meta = { access: d.meta.public === false ? 'private' : 'public', ...d.meta }; script = d.script; await ed.rebuild(d.world, () => {}); mountPanels(); code.refresh(); $('#title').textContent = meta.name; } }] });
   } catch {}
 }
 

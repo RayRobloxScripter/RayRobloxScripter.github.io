@@ -25,7 +25,7 @@ import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Crafts, CraftNet } from '../engine/crafts.js';
 import { House } from '../engine/house.js';
-import { buildVilla } from '../worlds/villa.js';
+import { buildHome, pickHome, HOMES } from '../worlds/homes.js';
 import * as daily from '../core/daily.js';
 import { Npcs } from '../engine/npcs.js';
 import { gameData } from '../core/gamedata.js';
@@ -37,6 +37,7 @@ import { listFriends } from '../core/friends.js';
 import { reportDialog, isAdmin } from '../core/moderation.js';
 import { StreamCaster, StreamViewer, streamBlocked } from '../engine/stream.js';
 import { Pet, PETS, petItem } from '../engine/pets.js';
+import { accessOf, askAccess, linkKey, useLink, sayWho } from '../core/access.js';
 import * as fb from '../core/firebase.js';
 const { val } = fb;
 
@@ -44,6 +45,8 @@ const qs = new URLSearchParams(location.search);
 const loadBar = $('#loadBar'), loadStep = $('#loadStep');
 const progress = (k, text) => { loadBar.style.width = Math.round(k * 100) + '%'; if (text) loadStep.textContent = text; };
 
+// the link's key stays in the address, so invites and rejoining carry it
+const keepKey = k => { const u = new URL(location.href); u.searchParams.set('k', k); history.replaceState(null, '', u); };
 async function loadDef() {
   if (qs.get('world')) {
     const w = premade(qs.get('world'));
@@ -54,9 +57,10 @@ async function loadDef() {
     const id = qs.get('room'), room = await getRoom(id);
     if (room?.modHidden) throw new Error('This room was taken down by Playerr’s moderators.');
     if (!room || (room.hidden && room.owner !== ME.pid)) throw new Error('This room isn’t available. It may have been deleted, or its owner deactivated their account.');
-    const data = await getRoomData(id);
+    const data = await getRoomData(id, room, qs.get('k')).catch(() => { throw new Error({ link: 'You need this room’s link to come in. Ask its owner for it (an old link may have been replaced).', friends: 'This room is for its owner’s friends only.' }[accessOf(room)] || 'This room is private.'); });
     if (!data) throw new Error('This room has nothing in it yet.');
-    return { key: id, room, name: room.name, desc: room.desc, thumb: room.thumb, def: data, maxPlayers: room.maxPlayers || 20, back: '/room.html?id=' + id };
+    if (room.owner === ME.pid && accessOf(room) === 'link') linkKey(id).then(keepKey).catch(() => {});
+    return { key: id, room, name: room.name, desc: room.desc, thumb: room.thumb, def: data, maxPlayers: room.maxPlayers || 20, back: '/room.html?id=' + id + (qs.get('k') ? '&k=' + encodeURIComponent(qs.get('k')) : '') };
   }
   if (qs.get('house')) {                                   // someone's house (?house=<player id>, or "me")
     const pid = qs.get('house') === 'me' || OFFLINE ? ME.pid || 'me' : qs.get('house'), mine = pid === (ME.pid || 'me');
@@ -64,13 +68,13 @@ async function loadDef() {
     if (OFFLINE) h = { d: localStorage.getItem('playerr.house') };
     else {
       if (!/^[a-z0-9]{16}$/.test(pid)) throw new Error('That house doesn’t exist.');
-      await fb.set(fb.r('pidOf/' + fb.auth.currentUser.uid), ME.pid).catch(() => {});
-      try { h = await val('houses/' + pid); } catch { throw new Error('This house is private. Only its owner, or their friends, can come in.'); }
+      await sayWho(); if (!mine) await useLink('h_' + pid, qs.get('k'));
+      try { h = await val('houses/' + pid); } catch { throw new Error('You can’t come in. This house is private, friends only, or needs a newer link from its owner.'); }
       if (mine && !h) await fb.update(fb.r('houses/' + pid), h = { n: ME.profile.username, access: 'friends', t: Date.now() }).catch(e => console.warn('[Playerr] house', e.message));
       if (!h) throw new Error('This player hasn’t opened their house yet.');
     }
-    const n = mine ? ME.profile.username : h.n || 'Someone';
-    return { key: 'h_' + pid, house: { pid, mine, data: h }, name: mine ? 'Your house' : `${n}’s house`, desc: mine ? 'Decorate it, invite friends, take the yacht out.' : `You’re visiting ${n}.`, gradient: 'linear-gradient(135deg,#1d3a5f,#c98a52 60%,#f2d3a2)', def: buildVilla(), maxPlayers: 12, back: '/index.html' };
+    const n = mine ? ME.profile.username : h.n || 'Someone', owned = OFFLINE ? new Proxy({}, { get: () => true }) : await val('ownedAvatars/' + pid).catch(() => null), pick = pickHome(h.d, owned);
+    return { key: 'h_' + pid, house: { pid, mine, data: h, ...pick }, name: mine ? 'Your house' : `${n}’s house`, desc: `${HOMES[pick.design].name} · ` + (mine ? 'Decorate it, invite friends, take the yacht out.' : `You’re visiting ${n}.`), gradient: 'linear-gradient(135deg,#1d3a5f,#c98a52 60%,#f2d3a2)', def: buildHome(pick), maxPlayers: 12, back: '/index.html' };
   }
   if (qs.get('test')) {
     const t = JSON.parse(sessionStorage.getItem('playerr.test') || 'null');
@@ -185,7 +189,7 @@ async function main() {
     });
     mpRef = mp; channelRef = channel;
     if (src.room) addVisit(src.room.id);
-    if (!src.house) setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
+    if (!src.house && accessOf(src.room) === 'public') setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
     addEventListener('pagehide', () => { caster?.stop(); mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
     watchInvites(inv => hud.invite(inv));
     // parties: the leader shares this game (and server) with the party; members get asked to follow
@@ -305,13 +309,21 @@ async function main() {
   let house = null;
   if (src.house) {
     const H = src.house, path = 'houses/' + H.pid;
-    house = new House({ world, player, cam, input, hud, audio, me: ME, owner: H.pid, mine: H.mine, fx: crafts.fx, onEvent: (n, d) => { if (n === 'placed') daily.add('m_home'); if (n === 'sit') daily.once('e_sit', d.id); },
+    house = new House({ world, player, cam, input, hud, audio, me: ME, owner: H.pid, mine: H.mine, design: H.design, env: H.env, fx: crafts.fx, onEvent: (n, d) => { if (n === 'placed') daily.add('m_home'); if (n === 'sit') daily.once('e_sit', d.id); },
       save: async json => { H.data.d = json; if (OFFLINE) localStorage.setItem('playerr.house', json); else await fb.update(fb.r(path), { d: json, n: ME.profile.username, access: H.data.access || 'friends', t: Date.now() }); } });
     house.load(H.data.d).catch(e => console.warn('[Playerr] house', e));
-    if (!OFFLINE && !H.mine) fb.onValue(fb.r(path + '/d'), s => { if (s.val() && s.val() !== H.data.d) { H.data.d = s.val(); house.load(H.data.d); } }, () => {});
+    if (!OFFLINE && !H.mine) fb.onValue(fb.r(path + '/d'), s => { const v = s.val(), kind = j => { try { const q = JSON.parse(j); return (q.design || 'villa') + (q.env || 'coast'); } catch { return 'villacoast'; } }; if (!v || v === H.data.d) return;
+        if (kind(v) !== kind(H.data.d)) { hud.notify('They’re moving! Taking you along…', 3); return setTimeout(() => location.reload(), 1500); }      // another house or other surroundings
+        H.data.d = v; house.load(v); }, () => {});
     if (H.mine) {
-      const b = $('#decoBtn'); b.classList.remove('hide'); b.onclick = () => house.toggle(); addEventListener('pagehide', () => { if (house.saveT) house.flush(); });
-      const a = $('#doorBtn'); a.classList.remove('hide'); a.onclick = async () => { if (OFFLINE) return hud.notify('Sign in to have visitors.'); const next = await houseAccess(H.data.access || 'friends'); if (next) { H.data.access = next; await fb.update(fb.r(path), { access: next, n: ME.profile.username, t: Date.now() }).then(() => hud.notify('Saved. Your house is open to ' + { public: 'everyone', friends: 'your friends', private: 'nobody but you' }[next], 3)).catch(e => toast(e.message, { kind: 'bad' })); } };
+      const b = $('#decoBtn'); b.classList.remove('hide'); b.onclick = () => house.toggle(); const hb = $('#homeBtn'); hb.classList.remove('hide'); hb.onclick = () => house.homes(); addEventListener('pagehide', () => { if (house.saveT) house.flush(); });
+      const a = $('#doorBtn'), hid = 'h_' + H.pid, houseUrl = k => `${location.origin}/play.html?house=${H.pid}${k ? '&k=' + k : ''}`; a.classList.remove('hide');
+      if (H.data.access === 'link') linkKey(hid).then(keepKey).catch(() => {});
+      a.onclick = async () => {
+        if (OFFLINE) return hud.notify('Sign in to have visitors.');
+        if (input.locked) document.exitPointerLock(); input.enabled = false; const next = await askAccess({ title: '🚪 Who can visit?', now: H.data.access || 'friends', id: hid, url: houseUrl }); input.enabled = true; if (!next) return;
+        try { await fb.update(fb.r(path), { access: next, n: ME.profile.username, t: Date.now() }); H.data.access = next; if (next === 'link') linkKey(hid).then(keepKey).catch(() => {}); hud.notify('Saved. Your house is open to ' + { public: 'everyone', link: 'anyone with the link', friends: 'your friends', private: 'nobody but you' }[next], 3); } catch (e) { toast(e.message, { kind: 'bad' }); }
+      };
       setTimeout(() => hud.notify(isMobile() ? 'Tap 🛋️ to decorate your house' : 'Press B to decorate your house', 5), 2500);
     }
   }
@@ -623,12 +635,6 @@ function makeHud() {
     },
   };
   return hud;
-}
-
-// who may visit my house?
-async function houseAccess(now) {
-  const body = el('div', { html: [['friends', '👥 Friends', 'Only people on your friends list'], ['public', '🌍 Everyone', 'Anyone with the link, or from your profile'], ['private', '🔒 Just me', 'Nobody else can come in']].map(([v, t, d]) => `<label class="access-row"><input type="radio" name="acc" value="${v}" ${v === now ? 'checked' : ''}><span><b>${t}</b><br><span class="dim small">${d}</span></span></label>`).join('') });
-  const ok = await modal({ title: '🚪 Who can visit?', body, actions: [{ label: 'Cancel', value: null }, { label: 'Save', primary: true, onClick: () => body.querySelector('input:checked')?.value }] }); return ok || null;
 }
 
 /* ---------------- In-game menu ---------------- */

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run Playerr on your own computer: python3 tools/serve.py  then open http://localhost:8080
 Add ?offline=1 to any page to look around the 3D worlds without signing in (only works on localhost).
-POST /__save?name=<file> saves a JPEG into img/worlds (used once to make the world thumbnails)."""
+POST /__save?name=<file> saves a JPEG into img/worlds (used once to make the world thumbnails; &dir=homes or thumbs for houses and furniture)."""
 import http.server, os, socketserver, base64, re, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -14,13 +14,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
     def do_POST(self):
-        m = re.match(r'^/__save\?name=([a-z0-9_-]+)$', self.path)
+        m = re.match(r'^/__save\?name=([a-z0-9_-]+)(?:&dir=(homes|thumbs))?$', self.path)
         if not m or self.client_address[0] not in ('127.0.0.1', '::1'):
             self.send_error(404); return
         data = self.rfile.read(int(self.headers.get('Content-Length', 0))).decode()
         raw = base64.b64decode(data.split(',', 1)[1])
-        os.makedirs(os.path.join(ROOT, 'img', 'worlds'), exist_ok=True)
-        with open(os.path.join(ROOT, 'img', 'worlds', m.group(1) + '.jpg'), 'wb') as f: f.write(raw)
+        folder = os.path.join(ROOT, *{'homes': ('img', 'homes'), 'thumbs': ('assets', 'models', 'home', 'thumbs')}.get(m.group(2), ('img', 'worlds'))); os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, m.group(1) + ('.png' if m.group(2) == 'thumbs' else '.jpg')), 'wb') as f: f.write(raw)
         self.send_response(200); self.end_headers(); self.wfile.write(b'ok')
 
 # threaded, with a long queue: a game page asks for ~60 files at once

@@ -137,18 +137,22 @@ export function photo(path, fallbackKind, slot = 'map') {
 }
 
 // Leaf / pine-needle cards (alpha cut-outs) for trees
+// kind: broad, pine, palm, 'broad:hue:saturation:lightness' (autumn, blossom), 'pine:frost'
 export function leafCard(kind = 'broad', size = 256) {
   const key = 'leaf:' + kind;
   if (cache.has(key)) return cache.get(key).t;
   const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d'), R = rng(kind === 'broad' ? 7 : 9);
-  if (kind === 'broad') {
+  const g = c.getContext('2d'), R = rng(kind.startsWith('broad') ? 7 : 9), [type, a1, a2, a3] = kind.split(':');
+  if (type === 'palm') {          // one frond: a rib with leaflets on both sides (the base at the bottom)
+    g.lineCap = 'round'; g.strokeStyle = '#7d8a3c'; g.lineWidth = size * 0.02; g.beginPath(); g.moveTo(size / 2, size); g.lineTo(size / 2, size * 0.03); g.stroke();
+    for (let i = 0; i < 64; i++) { const t = i / 64, y = size * (0.97 - t * 0.93), s = i % 2 ? 1 : -1, len = size * 0.47 * Math.sin(Math.PI * (0.12 + t * 0.82)) ** 0.6; g.strokeStyle = `hsl(${82 + R() * 22} ${48 + R() * 12}% ${24 + R() * 16}%)`; g.lineWidth = size * 0.02; g.beginPath(); g.moveTo(size / 2, y); g.lineTo(size / 2 + s * len, y - size * 0.07); g.stroke(); }
+  } else if (type === 'broad') {
     for (let i = 0; i < 46; i++) {
       const x = size * (0.12 + R() * 0.76), y = size * (0.12 + R() * 0.76), l = size * (0.08 + R() * 0.07), a = R() * Math.PI * 2;
-      const hue = 85 + R() * 30, light = 22 + R() * 22;
+      const tinted = a1 != null, hue = tinted ? +a1 + (R() - 0.5) * 16 : 85 + R() * 30, light = tinted ? +a3 + (R() - 0.5) * 18 : 22 + R() * 22, sat = tinted ? +a2 : 55;
       g.save(); g.translate(x, y); g.rotate(a);
       const grd = g.createLinearGradient(-l, 0, l, 0);
-      grd.addColorStop(0, `hsl(${hue} 55% ${light - 8}%)`); grd.addColorStop(1, `hsl(${hue} 60% ${light + 8}%)`);
+      grd.addColorStop(0, `hsl(${hue} ${sat}% ${light - 8}%)`); grd.addColorStop(1, `hsl(${hue} ${sat + 5}% ${light + 8}%)`);
       g.fillStyle = grd; g.beginPath(); g.ellipse(0, 0, l, l * 0.42, 0, 0, Math.PI * 2); g.fill();
       g.strokeStyle = `hsla(${hue} 40% ${light + 18}% / .5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(-l, 0); g.lineTo(l, 0); g.stroke();
       g.restore();
@@ -161,7 +165,7 @@ export function leafCard(kind = 'broad', size = 256) {
       g.beginPath(); g.moveTo(size * 0.5, y0); g.lineTo(size * 0.5, y0 + size * 0.1); g.stroke();
       for (let k = 0; k < 26; k++) {
         const t = k / 26, sx = size * 0.5, sy = y0 + t * size * 0.1, side = k % 2 ? 1 : -1, len = size * (0.16 + R() * 0.12) * (1 - i * 0.05);
-        g.strokeStyle = `hsl(${115 + R() * 30} 40% ${14 + R() * 16}%)`; g.lineWidth = 1.6;
+        const snowy = a1 === 'frost' && R() < 0.62; g.strokeStyle = snowy ? `hsl(205 25% ${82 + R() * 16}%)` : `hsl(${115 + R() * 30} 40% ${14 + R() * 16}%)`; g.lineWidth = snowy ? 2.6 : 1.6;
         g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + side * len, sy + len * 0.45); g.stroke();
       }
     }

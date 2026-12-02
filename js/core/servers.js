@@ -103,7 +103,9 @@ export function watchInvites(cb) {
   return onChildAdded(r(`invites/${ME.pid}`), s => { const v = s.val(); if (v && Date.now() - (v.at || 0) < 24 * 3600e3) cb({ id: s.key, ...v }); else remove(s.ref).catch(() => {}); }, () => {});
 }
 export const watchServer = (sk, cb) => onValue(r(`servers/${sk}`), s => cb(s.val() || {}), () => {});
-export const linkFor = (rk, sid) => (rk.startsWith('h_') ? `/play.html?house=${rk.slice(2)}` : rk.startsWith('w_') ? `/play.html?world=${rk.slice(2)}` : `/play.html?room=${rk}`) + (sid ? `&server=${sid}` : '');
+export const linkFor = (rk, sid) => (rk.startsWith('h_') ? `/play.html?house=${rk.slice(2)}` : rk.startsWith('w_') ? `/play.html?world=${rk.slice(2)}` : `/play.html?room=${rk}`) + (sid ? `&server=${sid}` : '') + keyFor(rk);
+// a link-only room or house we're in right now: the link needs its key (core/access.js)
+function keyFor(rk) { const q = new URLSearchParams(location.search), k = q.get('k'); return k && (q.get('room') === rk || 'h_' + q.get('house') === rk || (q.get('house') === 'me' && rk === 'h_' + ME.pid)) ? '&k=' + encodeURIComponent(k) : ''; }
 
 // Shared script state and events for one server (used by the script host)
 export class ServerChannel {

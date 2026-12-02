@@ -2,6 +2,7 @@
 import { r, val, set, update, remove, push, get, query, orderByChild, startAt, endAt, equalTo, limitToLast, limitToFirst, runTransaction } from './firebase.js';
 import { ME } from './auth.js';
 import { randomId } from './ui.js';
+import { accessOf, isFriendOf, sayWho, useLink } from './access.js';
 
 const visible = rm => rm && rm.public !== false && !rm.hidden && !rm.modHidden;   // modHidden: taken down by a moderator
 const list = obj => Object.entries(obj || {}).map(([id, v]) => ({ id, ...v }));
@@ -27,28 +28,31 @@ export async function newest(limit = 30) {
 }
 export async function byOwner(pid) {
   const snap = await get(query(r('rooms'), orderByChild('owner'), equalTo(pid)));
-  return list(snap.val()).filter(rm => pid === ME?.pid || visible(rm)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const all = list(snap.val()), friend = pid !== ME?.pid && all.some(rm => accessOf(rm) === 'friends') && await isFriendOf(pid);      // friends see friends-only rooms too
+  return all.filter(rm => pid === ME?.pid || visible(rm) || (friend && accessOf(rm) === 'friends' && !rm.hidden && !rm.modHidden)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 export const getRoom = async id => { const v = await val(`rooms/${id}`); return v ? { id, ...v } : null; };
-export async function getRoomData(id) {
+// rm, key: for rooms that aren't public, so the database can check who's asking (see access.js)
+export async function getRoomData(id, rm = null, key = null) {
+  if (rm && accessOf(rm) !== 'public' && rm.owner !== ME.pid) { await sayWho(); if (accessOf(rm) === 'link') await useLink(id, key); }
   const v = await val(`roomData/${id}`);
   if (!v) return null;
   try { return { ...JSON.parse(v.json || '{}'), script: v.script || '' }; } catch { return null; }
 }
-// Save (create or update) a room. world = { base, env, parts }, script = string, meta = { name, desc, public, thumb }
+// Save (create or update) a room. world = { base, env, parts }, script = string, meta = { name, desc, access, thumb }
 export async function saveRoom(id, meta, world, script) {
   id = id || randomId(12);
   const existing = await val(`rooms/${id}`);
   const now = Date.now();
   const listing = {
     name: meta.name.slice(0, 50), nameLower: meta.name.toLowerCase().slice(0, 50), desc: (meta.desc || '').slice(0, 1000),
-    owner: existing?.owner || ME.pid, ownerName: existing?.ownerName || ME.profile.username, editor: ME.pid, public: meta.public !== false,
+    owner: existing?.owner || ME.pid, ownerName: existing?.ownerName || ME.profile.username, editor: ME.pid, public: (meta.access || 'public') === 'public', access: meta.access || 'public',
     // once the owner uploads photos, the newest one is the thumbnail (Studio's screenshot no longer replaces it)
     thumb: existing?.photoThumb ? existing.thumb : meta.thumb || existing?.thumb || null,
     base: world.base || 'baseplate', updatedAt: now, createdAt: existing?.createdAt || now, visits: existing?.visits || 0, likes: existing?.likes || 0,
     maxPlayers: Math.min(30, Math.max(1, Number(meta.maxPlayers) || 20)),
   };
-  if (existing) for (const k of ['visits', 'likes', 'createdAt']) delete listing[k];
+  if (existing) for (const k of ['visits', 'likes', 'createdAt', ...(existing.owner === ME.pid ? [] : ['public', 'access'])]) delete listing[k];   // only the owner decides who gets in
   await update(r(''), {
     ...Object.fromEntries(Object.entries(listing).map(([k, v]) => [`rooms/${id}/${k}`, v])),
     [`roomData/${id}`]: { owner: existing?.owner || ME.pid, editor: ME.pid, json: JSON.stringify(world), script: script || '', at: now },
@@ -56,7 +60,7 @@ export async function saveRoom(id, meta, world, script) {
   return id;
 }
 export async function deleteRoom(id) {
-  await update(r(''), { [`roomData/${id}`]: null, [`roomPhotos/${id}`]: null, [`chat/${id}`]: null });
+  await update(r(''), { [`roomData/${id}`]: null, [`roomPhotos/${id}`]: null, [`chat/${id}`]: null, [`linkKey/${id}`]: null });
   await remove(r(`rooms/${id}`));
 }
 export const addVisit = id => runTransaction(r(`rooms/${id}/visits`), v => (v || 0) + 1).catch(() => {});

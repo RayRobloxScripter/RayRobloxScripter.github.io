@@ -63,7 +63,10 @@
       ],
       "$rid": {
         ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val())) && (newData.child('owner').val() == null || !root.child('bans/' + newData.child('owner').val()).exists() || root.child('bans/' + newData.child('owner').val() + '/until').val() < now)) || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && (newData.child('editor').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + newData.child('editor').val()).val() === root.child('uidmap/' + auth.uid).val()) && (newData.child('editor').val() == null || !root.child('bans/' + newData.child('editor').val()).exists() || root.child('bans/' + newData.child('editor').val() + '/until').val() < now))",
-        ".validate": "(!data.exists() || newData.child('owner').val() === data.child('owner').val()) && (newData.child('modHidden').val() === data.child('modHidden').val() || (('exvq2i2ucwt7h4w2' != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + 'exvq2i2ucwt7h4w2').val() === root.child('uidmap/' + auth.uid).val())))",
+        ".validate": "(!data.exists() || newData.child('owner').val() === data.child('owner').val()) && (newData.child('modHidden').val() === data.child('modHidden').val() || (('exvq2i2ucwt7h4w2' != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + 'exvq2i2ucwt7h4w2').val() === root.child('uidmap/' + auth.uid).val()))) && (!data.exists() || (newData.child('public').val() === data.child('public').val() && newData.child('access').val() === data.child('access').val()) || (data.child('owner').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + data.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()))",
+        "access": {
+          ".validate": "newData.isString() && newData.val().matches(/^(public|link|friends|private)$/)"
+        },
         "name": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 50"
         },
@@ -89,7 +92,7 @@
     },
     "roomData": {
       "$rid": {
-        ".read": "auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || (root.child('rooms/' + $rid + '/owner').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || root.child('roomCollab/' + $rid).exists())",
+        ".read": "auth != null && (root.child('rooms/' + $rid + '/public').val() !== false || (root.child('rooms/' + $rid + '/owner').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $rid + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || (root.child('pidOf/' + auth.uid).exists() && root.child('roomCollab/' + $rid + '/' + root.child('pidOf/' + auth.uid).val()).exists()) || (root.child('rooms/' + $rid).child('access').val() === 'link' && (root.child('linkKey/' + $rid).exists() && root.child('linkIn/' + $rid + '/' + auth.uid).val() === root.child('linkKey/' + $rid).val())) || (root.child('rooms/' + $rid).child('access').val() === 'friends' && (root.child('pidOf/' + auth.uid).exists() && root.child('friends/' + root.child('rooms/' + $rid).child('owner').val() + '/' + root.child('pidOf/' + auth.uid).val()).exists())))",
         ".write": "(auth != null && root.child('uidmap/' + auth.uid).exists() && ((!data.exists() && root.child('owners/' + newData.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()) || (data.exists() && root.child('owners/' + data.child('owner').val()).val() === root.child('uidmap/' + auth.uid).val()))) || (data.exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && root.child('roomCollab/' + $rid + '/' + newData.child('editor').val()).exists() && (newData.child('editor').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + newData.child('editor').val()).val() === root.child('uidmap/' + auth.uid).val()))",
         ".validate": "newData.child('json').isString() && newData.child('json').val().length < 2500000 && newData.child('script').isString() && newData.child('script').val().length < 100000"
       }
@@ -245,13 +248,13 @@
     },
     "houses": {
       "$pid": {
-        ".read": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() !== 'private' && root.child('friends/' + $pid + '/' + root.child('pidOf/' + auth.uid).val()).exists())))",
+        ".read": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() === 'link' && (root.child('linkKey/' + 'h_' + $pid).exists() && root.child('linkIn/' + 'h_' + $pid + '/' + auth.uid).val() === root.child('linkKey/' + 'h_' + $pid).val())) || ((data.child('access').val() === 'friends' || !data.child('access').exists()) && (root.child('pidOf/' + auth.uid).exists() && root.child('friends/' + $pid + '/' + root.child('pidOf/' + auth.uid).val()).exists()))))",
         ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val())",
         "d": {
-          ".validate": "newData.isString() && newData.val().length < 120000"
+          ".validate": "newData.isString() && newData.val().length < 250000"
         },
         "access": {
-          ".validate": "newData.isString() && newData.val().matches(/^(public|friends|private)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(public|link|friends|private)$/)"
         },
         "n": {
           ".validate": "newData.isString() && newData.val().length <= 20"
@@ -264,6 +267,21 @@
         },
         "$other": {
           ".validate": false
+        }
+      }
+    },
+    "linkKey": {
+      "$id": {
+        ".read": "(($id.beginsWith('h_') && ($id.replace('h_', '') != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $id.replace('h_', '')).val() === root.child('uidmap/' + auth.uid).val())) || (!$id.beginsWith('h_') && (root.child('rooms/' + $id + '/owner').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $id + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val())))",
+        ".write": "(($id.beginsWith('h_') && ($id.replace('h_', '') != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $id.replace('h_', '')).val() === root.child('uidmap/' + auth.uid).val())) || (!$id.beginsWith('h_') && (root.child('rooms/' + $id + '/owner').val() != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + root.child('rooms/' + $id + '/owner').val()).val() === root.child('uidmap/' + auth.uid).val())))",
+        ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{16,40}$/)"
+      }
+    },
+    "linkIn": {
+      "$id": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || newData.val() === root.child('linkKey/' + $id).val())"
         }
       }
     },
@@ -504,6 +522,165 @@
         },
         "home_hottub": {
           ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_hottub' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 350 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_cornersofa": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_cornersofa' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 120 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_loungepod": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_loungepod' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 110 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_glasstable": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_glasstable' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_nesttables": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_nesttables' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 40 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_tvbig": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_tvbig' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 350 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_soundbar": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_soundbar' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 40 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_slats": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_slats' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_flamewall": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_flamewall' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 200 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_glowbed": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_glowbed' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 180 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_nightcube": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_nightcube' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 30 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_vanity": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_vanity' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 80 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_rail": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_rail' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 20 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_hood": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_hood' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 40 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_waterfall": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_waterfall' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 180 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_marbletable": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_marbletable' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 160 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_coffeemachine": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_coffeemachine' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_winefridge": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_winefridge' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 90 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_tub": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_tub' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 120 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_shower": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_shower' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 90 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_glowmirror": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_glowmirror' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_arclamp": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_arclamp' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 70 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_ringlight": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_ringlight' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 90 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_linear": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_linear' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_hexlights": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_hexlights' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 100 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_glowcube": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_glowcube' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 25 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_olive": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_olive' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_ringsculpture": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_ringsculpture' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 70 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_aquarium": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_aquarium' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 260 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_robovac": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_robovac' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_gamingdesk": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_gamingdesk' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 280 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_gamingchair": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_gamingchair' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_arcade": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_arcade' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 220 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_treadmill": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_treadmill' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 140 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_towerspeaker": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_towerspeaker' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 70 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_pingpong": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_pingpong' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 150 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_toolchest": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_toolchest' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_tyrerack": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_tyrerack' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 40 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_workbench": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_workbench' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 60 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_ebike": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_ebike' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 120 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_firetable": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_firetable' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 130 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_bbq": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_bbq' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 140 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_parasol": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_parasol' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "home_daybed": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'home_daybed' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 160 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "house_pavilion": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'house_pavilion' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "house_skyline": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'house_skyline' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "house_lodge": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'house_lodge' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "house_loft": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'house_loft' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_forest": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_forest' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_autumn": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_autumn' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_blossom": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_blossom' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_tropic": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_tropic' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_winter": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_winter' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        },
+        "henv_night": {
+          ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'henv_night' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 50 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
         },
         "pet_caterpillar": {
           ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'pet_caterpillar' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 100 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"

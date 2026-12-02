@@ -172,27 +172,48 @@ function pineTree(seed) {
   return { wood: trunk, leaves: mergeGeometries(cards) };
 }
 
+// a coconut palm: a leaning, ringed trunk with a crown of drooping fronds (each a bent strip of the frond picture)
+function palmTree(seed) {
+  const R = rng(seed), H = 7.5 + R() * 3, lean = 0.9 + R() * 1.2, at = t => new THREE.Vector3(lean * t * t, H * t, 0);
+  const wood = new THREE.CylinderGeometry(0.15, 0.27, H, 10, 14).translate(0, H / 2, 0), wp = wood.attributes.position;
+  for (let i = 0; i < wp.count; i++) { const t = wp.getY(i) / H, k = 1 + 0.07 * (Math.round(t * 14) % 2); wp.setX(i, wp.getX(i) * k + lean * t * t); wp.setZ(i, wp.getZ(i) * k); }
+  wood.computeVertexNormals();
+  const top = at(1), fronds = [], nuts = [];
+  for (let i = 0; i < 17; i++) {
+    const a = i / 17 * Math.PI * 2 * 2.618, up = 0.95 - (i / 17) * 1.15 + R() * 0.1, L = 3.3 + R() * 0.8, g = new THREE.PlaneGeometry(1.5, L, 2, 7).translate(0, L / 2, 0), p = g.attributes.position, nr = g.attributes.normal;
+    for (let k = 0; k < p.count; k++) { const d = p.getY(k), side = p.getX(k), ang = up - d * 0.34; let x = 0, y = 0; for (let q = 0; q < 8; q++) { const b = up - (d * (q + 0.5) / 8) * 0.42; x += Math.cos(b) * d / 8; y += Math.sin(b) * d / 8; } y -= Math.abs(side) * 0.45; p.setXYZ(k, x, y, side); nr.setXYZ(k, -Math.sin(ang) * 0.4, 0.9, side * 0.3); }
+    g.rotateY(a).translate(top.x, top.y - 0.05, top.z); fronds.push(g);
+  }
+  for (let i = 0; i < 5; i++) { const a = i * 1.3; nuts.push(new THREE.SphereGeometry(0.15, 8, 6).translate(top.x + Math.cos(a) * 0.25, top.y - 0.25, top.z + Math.sin(a) * 0.25)); }
+  return { wood: mergeGeometries([wood, ...nuts].map(g => { const n = g.index ? g.toNonIndexed() : g; return n; })), leaves: mergeGeometries(fronds) };
+}
+
+// leaf: broadleaf colours as [hue, saturation, lightness] (autumn, blossom); frost: snow on the pines;
+// spots: { pine|broad|palm: [[x, z], …] } = trees at exact places (around a house), on top of the random ones
 export class Forest {
-  constructor(scene, terrain, { broad = 0, pine = 0, rocks = 0, seed = 3, shadows = true } = {}) {
+  constructor(scene, terrain, { broad = 0, pine = 0, palm = 0, rocks = 0, seed = 3, shadows = true, leaf = null, frost = false, spots: fixed = {} } = {}) {
     this.trunks = [];   // [x, z, radius] for collisions
     const bark = proc('bark');
-    const woodMat = triplanar(new THREE.MeshStandardMaterial({ color: '#b9a48f', roughness: 1 }), { map: bark.map, normalMap: bark.normalMap, scale: 0.9, normalScale: 1.4 });
-    const leafMat = kind => {
-      const m = new THREE.MeshStandardMaterial({ map: leafCard(kind), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.78, color: kind === 'pine' ? '#d8e6d0' : '#ffffff' });
+    const woodOf = color => triplanar(new THREE.MeshStandardMaterial({ color, roughness: 1 }), { map: bark.map, normalMap: bark.normalMap, scale: 0.9, normalScale: 1.4 });
+    const woodMat = woodOf('#b9a48f'); let palmWood;
+    const cardOf = (kind, vi) => kind === 'broad' && leaf?.length ? leafCard('broad:' + leaf[vi % leaf.length].join(':')) : kind === 'pine' && frost ? leafCard('pine:frost') : leafCard(kind);
+    const leafMat = (kind, vi) => {
+      const m = new THREE.MeshStandardMaterial({ map: cardOf(kind, vi), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.78, color: kind === 'pine' && !frost ? '#d8e6d0' : '#ffffff' });
       // WebGPU shadows don't read the colour map, so give them the leaf cut-out explicitly
       if (GPU.webgpu) m.castShadowNode = GPU.T.vec4(0, 0, 0, GPU.T.texture(m.map).a);
       return windPatch(m, kind === 'pine' ? 0.0016 : 0.004, 'leaf-' + kind);
     };
-    const depth = kind => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafCard(kind), alphaTest: 0.42, side: THREE.DoubleSide });
+    const depth = (kind, vi) => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: cardOf(kind, vi), alphaTest: 0.42, side: THREE.DoubleSide });
     const R = rng(seed);
     const place = (kind, count, variants) => {
-      if (!count) return;
+      const own = (fixed?.[kind] || []).map(([x, z]) => [x, terrain.heightAt(x, z), z]); if (!count && !own.length) return;
       const spots = [];
       for (let tries = 0; spots.length < count && tries < count * 12; tries++) {
         const x = (R() - 0.5) * terrain.size * 0.94, z = (R() - 0.5) * terrain.size * 0.94;
         const y = terrain.scatterOK(x, z, kind);
         if (y != null) spots.push([x, y, z]);
       }
+      for (const s of own) spots.splice(Math.floor(R() * (spots.length + 1)), 0, s);      // mixed in, so every kind of tree turns up near the house
       const per = Math.ceil(spots.length / variants.length);
       variants.forEach((geo, vi) => {
         const mine = spots.slice(vi * per, (vi + 1) * per);
@@ -202,7 +223,7 @@ export class Forest {
           im.castShadow = shadows; im.receiveShadow = true; if (depthMat && !GPU.webgpu) im.customDepthMaterial = depthMat;
           return im;
         };
-        const wood = mk(geo.wood, woodMat), leaves = mk(geo.leaves, leafMat(kind), depth(kind));
+        const wood = mk(geo.wood, kind === 'palm' ? palmWood ??= woodOf('#fff0d8') : woodMat), leaves = mk(geo.leaves, leafMat(kind, vi), depth(kind, vi));
         const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
         mine.forEach(([x, y, z], i) => {
           const k = 0.75 + R() * 0.6; q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * Math.PI * 2); s.set(k, k * (0.9 + R() * 0.25), k);
@@ -215,6 +236,7 @@ export class Forest {
     };
     place('broad', broad, [broadTree(11), broadTree(23), broadTree(37)]);
     place('pine', pine, [pineTree(5), pineTree(9)]);
+    place('palm', palm, [palmTree(3), palmTree(8)]);
     if (rocks) {
       const geo = new THREE.IcosahedronGeometry(1, 3), p = geo.attributes.position, n = new THREE.Vector3();
       const nz = rng(99);

@@ -1,19 +1,22 @@
 // Your house: loads the furniture and wall finishes, lets the owner decorate (B), and makes things usable — sit on
 // sofas, sleep in beds, play the piano, watch TV. Saved in houses/<player>; visitors see changes as they happen.
 import * as THREE from 'three';
-import { el, esc, $, toast, modal } from '../core/ui.js';
+import { el, esc, $, toast, modal, confirmBox } from '../core/ui.js';
 import { OFFLINE } from '../core/config.js';
 import { isMobile } from '../core/device.js';
 import { ITEMS, CATS, WALLS, FLOORS, item, homeItem } from '../core/home-catalog.js';
-import { HOUSE, STARTER } from '../worlds/villa.js';
+import { HOUSE } from '../worlds/villa.js';
+import { HOMES, ENVS, homeKey, envKey } from '../worlds/homes.js';
 import { buildItem } from './home-items.js';
 import { seatPose } from './seat-pose.js';
 import { balance, buyAvatar, ownedAvatars, fmtCoins } from '../core/wallet.js';
 import { confirmPurchase } from '../core/purchase.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), MAX = 260, UP = V(0, 1, 0), ORIGIN = V(HOUSE.x, HOUSE.y, HOUSE.z), r2 = n => Math.round(n * 100) / 100;
+const V = (x, y, z) => new THREE.Vector3(x, y, z), MAX = 260, SLOTS = 3, UP = V(0, 1, 0), ORIGIN = V(HOUSE.x, HOUSE.y, HOUSE.z), r2 = n => Math.round(n * 100) / 100;
 export class House {
-  // o = { world, player, cam, input, hud, audio, me, fx, owner, mine, save(json), onEvent }
+  // o = { world, player, cam, input, hud, audio, me, fx, owner, mine, design, env, save(json), onEvent }
+  // saved as { v, design, env, items, paint, saved: [{ design, env, items, paint }] }: the house you're in, and up to two more
+  // you can switch to. Each one keeps its own furniture, colours and surroundings.
   constructor(o) {
     Object.assign(this, o); this.items = []; this.paint = {}; this.owned = {}; this.mode = false; this.held = null; this.sel = null; this.sit = null; this.mouse = new THREE.Vector2(0, 0); this.ray = new THREE.Raycaster(); this.ray.layers.enableAll(); this.cat = 'living'; this.gen = 0;
     this.painted = new Map(); for (const e of this.world.parts.values()) if (e.data.paint) { if (!this.painted.has(e.data.paint)) this.painted.set(e.data.paint, []); this.painted.get(e.data.paint).push(e.data.id); }
@@ -23,10 +26,10 @@ export class House {
   }
   point(e) { const r = this.world.canvas.getBoundingClientRect(); this.mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); this.moved = true; }
   async load(json) {
-    let d = null; try { d = json ? JSON.parse(json) : null; } catch {} d ??= { items: STARTER, paint: {} };
-    if (!OFFLINE) this.owned = await ownedFor(this.owner) || {}; else this.owned = Object.fromEntries(ITEMS.map(i => [homeItem(i.id), true]));
+    let d = null; try { d = json ? JSON.parse(json) : null; } catch {} d ??= {}; const start = HOMES[this.design].start; this.saved = (Array.isArray(d.saved) ? d.saved : []).filter(x => x && Object.hasOwn(HOMES, x.design)).slice(0, SLOTS - 1); if (!Array.isArray(d.items) || (d.design || 'villa') !== this.design) d = { items: start, paint: {} };
+    if (!OFFLINE) this.owned = await ownedFor(this.owner) || {}; else this.owned = Object.fromEntries([...ITEMS.map(i => homeItem(i.id)), ...Object.keys(HOMES).map(homeKey), ...Object.keys(ENVS).map(envKey)].map(k => [k, true]));
     const gen = ++this.gen; this.applyPaint(d.paint || {});
-    const want = (Array.isArray(d.items) ? d.items : []).slice(0, MAX).filter(x => { const it = item(x?.i); return it && Array.isArray(x.p) && x.p.every(Number.isFinite) && (!it.price || this.owned[homeItem(it.id)]); });
+    const want = d.items.slice(0, MAX).filter(x => { const it = item(x?.i); return it && Array.isArray(x.p) && x.p.every(Number.isFinite) && (!it.price || this.owned[homeItem(it.id)]); });
     const key = x => JSON.stringify([x.i, x.p, x.r || 0, x.c || 0]), have = new Map(this.items.map(x => [key(x.d), x])), keep = new Set();
     await Promise.all(want.map(async x => { const k = key(x); if (have.has(k) && !keep.has(have.get(k))) { keep.add(have.get(k)); return; } const n = await this.spawn(x, gen).catch(e => console.warn('[Playerr] furniture', x.i, e)); if (n) keep.add(n); }));
     if (gen === this.gen) for (const x of [...this.items]) if (!keep.has(x)) this.drop(x);
@@ -35,9 +38,9 @@ export class House {
   async spawn(d, gen = this.gen) {
     const g = await buildItem(d.i, d.c); if (gen !== this.gen) return null; const it = item(d.i), x = { d: { i: d.i, p: [...d.p], r: d.r || 0, ...(d.c ? { c: d.c } : {}) }, g, it }; g.traverse(o => { o.userData.item = x; });
     this.world.scene.add(g); this.items.push(x);
-    const s = g.userData.size; if (it.on !== 'wall' && it.on !== 'ceil' && !it.flat && s.y > 0.28 && Math.max(s.x, s.z) > 0.25) { x.cm = new THREE.Object3D(); const c = g.userData.box.getCenter(V(0, 0, 0)); x.cm.position.copy(c); g.add(x.cm); }
+    const s = g.userData.size; if (it.on !== 'wall' && it.on !== 'ceil' && !it.flat && !it.pass && s.y > 0.28 && Math.max(s.x, s.z) > 0.25) { x.cm = new THREE.Object3D(); const c = g.userData.box.getCenter(V(0, 0, 0)); x.cm.position.copy(c); g.add(x.cm); }
     if (it.light) x.light = this.world.lights.add(V(0, 0, 0), d.c && it.make === 'strip' ? d.c : it.fire ? '#ff9a4a' : '#ffdcae', it.light[1], 9);
-    if (it.tv) { const c = document.createElement('canvas'); c.width = 512; c.height = 290; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(1.67, 0.93), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff', emissiveMap: t, roughness: 0.15 })); m.position.z = 0.06; m.userData.item = x; g.add(m); x.tv = { g: c.getContext('2d'), t, on: true }; }
+    if (it.tv) { const c = document.createElement('canvas'); c.width = 512; c.height = 290; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(1.67 * +it.tv, 0.93 * +it.tv), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff', emissiveMap: t, roughness: 0.15 })); m.position.z = 0.06; m.userData.item = x; g.add(m); x.tv = { g: c.getContext('2d'), t, on: true }; }
     this.pose(x); return x;
   }
   pose(x) {
@@ -46,23 +49,60 @@ export class House {
     if (x.light) x.g.localToWorld(x.light.pos.set(0, x.it.light[0] * (x.it.on === 'ceil' ? -1 : 1) - (x.it.on === 'ceil' ? 0.5 : 0), x.it.on === 'wall' ? 0.3 : x.it.make === 'fireplace' ? 0.5 : 0));
   }
   drop(x) { x.g.removeFromParent(); if (x.col) this.world.physics.remove(x.col); if (x.light) this.world.lights.remove(x.light); this.items = this.items.filter(y => y !== x); if (this.sel === x) this.sel = null; }
-  json() { return JSON.stringify({ v: 1, items: this.items.filter(x => !x.ghost).map(x => ({ ...x.d, p: x.d.p.map(r2) })), paint: this.paint }); }
+  json() { return JSON.stringify({ v: 2, design: this.design, env: this.env, saved: this.saved || [], items: this.items.filter(x => !x.ghost).map(x => ({ ...x.d, p: x.d.p.map(r2) })), paint: this.paint }); }
   changed() { clearTimeout(this.saveT); this.saveT = setTimeout(() => this.flush(), 1200); this.bar?.querySelector('.hs-save')?.replaceChildren('Saving…'); }
   async flush() { clearTimeout(this.saveT); this.saveT = 0; try { await this.save(this.json()); this.bar?.querySelector('.hs-save')?.replaceChildren('Saved ✓'); } catch (e) { toast('Couldn’t save your house: ' + e.message, { kind: 'bad' }); } }
 
+  /* ---------- your saved houses (up to 3), new ones, and the surroundings ---------- */
+  async homes() {
+    if (!this.mine || !this.saved) return; if (this.mode) this.toggle(false); if (this.input.locked) document.exitPointerLock(); this.input.enabled = false;
+    const body = el('div', { class: 'homes' }), grid = (title, note) => { const g = el('div', { class: 'homes-grid' }); body.append(el('div', { class: 'homes-head', html: `<h3>${title}</h3><span class="dim small">${note}</span>` }), g); return g; };
+    const card = (g, pic, o, text, cls, on, fn) => { const b = el('button', { class: 'home-card' + (on ? ' on' : ''), html: `<i style="background-image:url('/img/homes/${pic}.jpg')"></i><b>${esc(o.name)}</b><span class="dim small">${esc(o.blurb)}</span><em class="${cls}">${text}</em>` }); b.disabled = on; b.onclick = fn; g.append(b); return b; };
+    const paint = () => {
+      body.replaceChildren(); const now = { design: this.design, env: this.env, items: this.items }, mine = grid(`My houses (${this.saved.length + 1} of ${SLOTS})`, 'Switching back brings back the furniture you had there.');
+      [now, ...this.saved].forEach((h, i) => {
+        const w = el('div', { class: 'home-slot' }); mine.append(w); card(w, 'home_' + h.design, { name: HOMES[h.design].name, blurb: `${(ENVS[h.env] || ENVS.coast).name} · ${h.items?.length ?? 0} things` }, i ? 'Switch to this house' : '✓ You’re here', '', !i, () => this.switchTo(i - 1));
+        if (i) { const x = el('button', { class: 'btn sm ghost' }, 'Remove'); x.onclick = async () => { if (!(await confirmBox('Remove this saved house?', `Its furniture layout is deleted. You still own the ${HOMES[h.design].name} and everything you bought.`, 'Remove', true))) return; const old = this.saved; this.saved = old.filter(q => q !== h); try { await this.save(this.json()); } catch (e) { this.saved = old; toast('Couldn’t remove it: ' + e.message, { kind: 'bad' }); } paint(); }; w.append(x); }
+      });
+      const add = grid('New house', 'Starts with its own furniture. You choose which saved houses to keep.'), envs = grid('Surroundings', 'For the house you’re in. The yacht, the pier and the helicopter are always there.'), price = (o, k) => !o.price ? 'Free' : this.owned[k] ? 'Owned' : '🪙 ' + fmtCoins(o.price), cls = (o, k) => !o.price || this.owned[k] ? '' : 'pay';
+      for (const [id, o] of Object.entries(HOMES)) { const k = homeKey(id); card(add, 'home_' + id, o, price(o, k), cls(o, k), false, async () => { if (await this.own(o, k, '🏠', 'A house')) await this.add(id); paint(); }); }
+      for (const [id, o] of Object.entries(ENVS)) { const k = envKey(id), on = id === this.env; card(envs, 'env_' + id, o, on ? '✓ You’re here' : price(o, k), cls(o, k), on, async () => { if (await this.own(o, k, '🌲', 'Surroundings for your house')) await this.go({ env: id }); else paint(); }); }
+    }; paint();
+    await modal({ title: '🏠 Your houses', body, wide: true, actions: [{ label: 'Close' }] }); this.input.enabled = true;
+  }
+  // buy it if it isn't theirs yet
+  async own(o, key, icon, subtitle) {
+    if (!o.price || this.owned[key]) return true;
+    if (!(await confirmPurchase({ title: o.name, subtitle, icon, price: o.price, perks: [...(o.perks || [o.blurb]), 'Yours forever, use it whenever you like'], note: 'You can’t undo this purchase.' }))) return false;
+    try { await buyAvatar(key, o.price); this.owned[key] = true; return true; } catch (e) { toast(/permission/i.test(e.message) ? 'Couldn’t buy it. Try again in a moment.' : e.message, { kind: 'bad' }); return false; }
+  }
+  here() { const { design, env, items, paint } = JSON.parse(this.json()); return { design, env, items, paint }; }
+  switchTo(i) { const to = this.saved[i], saved = [...this.saved]; saved[i] = this.here(); return this.go({ ...to, env: to.env || 'coast', saved }); }
+  // a new house: tick which of the houses you have now to keep (two at most, the new one is the third)
+  async add(design) {
+    const have = [this.here(), ...this.saved], full = have.length >= SLOTS, body = el('div', { html: `<p class="dim small" style="margin-top:0">${full ? `You have ${SLOTS} saved houses, which is the most you can keep. Untick at least one to make room.` : 'Ticked houses stay saved with their furniture, so you can switch back.'}</p>` });
+    have.forEach((h, i) => body.append(el('label', { class: 'access-row', html: `<input type="checkbox" value="${i}" ${full && i === have.length - 1 ? '' : 'checked'}><span><b>${esc(HOMES[h.design].name)}${i ? '' : ' (you’re here)'}</b><br><span class="dim small">${esc((ENVS[h.env] || ENVS.coast).name)} · ${h.items.length} things</span></span>` })));
+    body.append(el('p', { class: 'dim small', text: 'Unticked houses lose their furniture layout. You keep everything you bought.' }));
+    const keep = await modal({ title: `Keep which houses with the new ${HOMES[design].name}?`, body, actions: [{ label: 'Cancel', value: null }, { label: 'Move in', primary: true, onClick: () => { const k = [...body.querySelectorAll('input:checked')].map(x => have[x.value]); if (k.length >= SLOTS) { toast('Untick at least one house first.'); return false; } return { k }; } }] });
+    if (keep) await this.go({ design, env: this.env, items: HOMES[design].start, paint: {}, saved: keep.k });
+  }
+  async go(to) {
+    clearTimeout(this.saveT); this.saveT = 0; const d = { ...JSON.parse(this.json()), ...to }, f = el('div', { class: 'sleep-fade in' }); document.body.append(f);
+    try { await this.save(JSON.stringify(d)); location.reload(); } catch (e) { f.remove(); toast('Couldn’t move: ' + e.message, { kind: 'bad' }); }
+  }
   /* ---------- decorating ---------- */
   toggle(on = !this.mode) {
     if (!this.mine || on === this.mode) return; this.mode = on; this.cancel(); this.select(null); document.documentElement.classList.toggle('decorating', on); if (this.input.locked) document.exitPointerLock();
     if (!on) { this.ui?.remove(); this.ui = null; if (this.saveT) this.flush(); return; }
-    this.stand(); this.ui = el('div', { class: 'deco' }); this.ui.innerHTML = `<div class="deco-head"><b>Decorate</b><span class="hs-save dim small"></span><span class="grow"></span><button class="btn sm primary" data-a="done">Done</button></div><div class="deco-cats"></div><div class="deco-grid"></div><div class="deco-tip dim small">${isMobile() ? 'Pick something, then tap where it goes. Tap something you placed to change it.' : 'Pick something, then click where it goes · R turns it (Shift+R the other way) · click something you placed to change it · Esc to stop'}</div>`;
-    this.bar = this.ui; $('#hud').append(this.ui); this.ui.querySelector('[data-a=done]').onclick = () => this.toggle(false); for (const ev of ['keydown']) this.ui.addEventListener(ev, e => e.stopPropagation()); this.catUI();
+    this.stand(); this.ui = el('div', { class: 'deco' }); this.ui.innerHTML = `<div class="deco-head"><b>Decorate</b><span class="hs-save dim small"></span><span class="grow"></span><button class="btn sm ghost" data-a="homes">🏠 House</button><button class="btn sm primary" data-a="done">Done</button></div><div class="deco-cats"></div><div class="deco-grid"></div><div class="deco-tip dim small">${isMobile() ? 'Pick something, then tap where it goes. Tap something you placed to change it.' : 'Pick something, then click where it goes · R turns it (Shift+R the other way) · click something you placed to change it · Esc to stop'}</div>`;
+    this.bar = this.ui; $('#hud').append(this.ui); this.ui.querySelector('[data-a=done]').onclick = () => this.toggle(false); this.ui.querySelector('[data-a=homes]').onclick = () => this.homes(); for (const ev of ['keydown']) this.ui.addEventListener(ev, e => e.stopPropagation()); this.catUI();
   }
   catUI() {
     const c = this.ui.querySelector('.deco-cats'); c.innerHTML = ''; for (const [id, icon, name] of [...CATS, ['paint', '🎨', 'Walls & floors']]) { const b = el('button', { class: id === this.cat ? 'on' : '', title: name, 'aria-label': name }, icon); b.onclick = () => { this.cat = id; this.cancel(); this.catUI(); }; c.append(b); }
     const g = this.ui.querySelector('.deco-grid'); g.innerHTML = ''; g.classList.toggle('paint', this.cat === 'paint');
     if (this.cat === 'paint') { for (const [title, list, k] of [['Walls', WALLS, 'w'], ['Floors', FLOORS, 'f']]) { g.append(el('h4', { text: title })); list.forEach(([n, m, col], i) => { const b = el('button', { class: 'deco-item sw' + (this.brush?.k === k && this.brush.i === i ? ' on' : ''), html: `<i style="background:${col} url('/assets/textures/scan/${m}/color.jpg') center/90px;background-blend-mode:multiply"></i><span>${esc(n)}</span><em>Free</em>` }); b.onclick = () => { this.brush = { k, i }; this.hud.notify(`Click a ${k === 'w' ? 'wall' : 'floor'} to use ${n}`, 2.5); this.catUI(); }; g.append(b); }); } return; }
     this.brush = null;
-    for (const it of ITEMS.filter(i => i.cat === this.cat)) { const own = !it.price || this.owned[homeItem(it.id)], b = el('button', { class: 'deco-item' + (this.held?.it === it ? ' on' : ''), html: `<i>${it.model ? `<img loading="lazy" alt="" src="/assets/models/home/thumbs/${it.model}.png">` : `<u>${{ tv: '📺', rug: '🟫', curtains: '🪟', bed: '🛏️', wardrobe: '🚪', counter: '🗄️', sink: '🚰', island: '🔲', fridge: '🧊', lamp: '💡', strip: '✨', painting: '🖼️', fireplace: '🔥', piano: '🎹', pool: '🎱', lounger: '🏖️', hottub: '🛁' }[it.make] || '📦'}</u>`}</i><span>${esc(it.name)}</span><em class="${own ? '' : 'pay'}">${it.price ? (own ? 'Owned' : '🪙 ' + fmtCoins(it.price)) : 'Free'}</em>` }); b.onclick = () => this.pick(it); g.append(b); }
+    for (const it of ITEMS.filter(i => i.cat === this.cat)) { const own = !it.price || this.owned[homeItem(it.id)], b = el('button', { class: 'deco-item' + (this.held?.it === it ? ' on' : ''), html: `<i><img loading="lazy" alt="" src="/assets/models/home/thumbs/${it.model || 'make_' + it.id}.png"></i><span>${esc(it.name)}</span><em class="${own ? '' : 'pay'}">${it.price ? (own ? 'Owned' : '🪙 ' + fmtCoins(it.price)) : 'Free'}</em>` }); b.onclick = () => this.pick(it); g.append(b); }
   }
   async pick(it) {
     if (it.price && !this.owned[homeItem(it.id)]) {
@@ -123,7 +163,7 @@ export class House {
     if (this.sit) { const ch = P.character; ch.animate(dt, 0, true); sitAt(ch, this.sit.at, this.sit.yaw); P.body.pos.copy(this.sit.at).y -= 0.45; P.yaw = this.sit.yaw; ch.root.visible = !this.cam.firstPerson; const m = this.input.move(); if (m.mag > 0.5 || this.input.jumping()) this.stand(); }
     for (const x of this.items) {
       const far = x.g.position.distanceToSquared(P.body.pos) > 900; x.g.visible = !far && x !== this.held?.from; if (far) continue;
-      if (x.it.spin) x.g.rotation.y += dt * 4; if (x.it.fire && this.fx && Math.random() < dt * 14) { const p = x.g.localToWorld(V((Math.random() - 0.5) * 0.4, x.it.make ? 0.3 : 0.35, x.it.make ? 0.05 : (Math.random() - 0.5) * 0.4)); this.fx.puff(p, V(0, 0.7, 0), { life: 0.6, from: 0.16, to: 0.36, color: Math.random() < 0.5 ? 0xff7a1a : 0xffc04a, alpha: 0.8, add: true }); x.light.intensity = x.it.light[1] * (0.8 + Math.random() * 0.4); }
+      if (x.it.spin) x.g.rotation.y += dt * 4; if (x.it.fire && this.fx && Math.random() < dt * 14) { const F = x.it.fire, p = x.g.localToWorld(F.length ? V((Math.random() - 0.5) * F[2], F[0], F[1]) : V((Math.random() - 0.5) * 0.4, x.it.make ? 0.3 : 0.35, x.it.make ? 0.05 : (Math.random() - 0.5) * 0.4)); this.fx.puff(p, V(0, 0.7, 0), { life: 0.6, from: 0.16, to: 0.36, color: Math.random() < 0.5 ? 0xff7a1a : 0xffc04a, alpha: 0.8, add: true }); x.light.intensity = x.it.light[1] * (0.8 + Math.random() * 0.4); }
       if (x.tv && (x.tvT = (x.tvT || 0) - dt) < 0) { x.tvT = 0.1; const g = x.tv.g; g.fillStyle = '#000'; g.fillRect(0, 0, 512, 290); if (x.tv.on) { const q = g.createLinearGradient(0, 0, 0, 290), k = (Math.sin(t * 0.07) + 1) / 2; q.addColorStop(0, `hsl(${215 + k * 40},55%,${22 + k * 25}%)`); q.addColorStop(0.6, `hsl(${25 + k * 15},85%,62%)`); q.addColorStop(0.61, '#0e2a22'); q.addColorStop(1, '#07140f'); g.fillStyle = q; g.fillRect(0, 0, 512, 290); for (let l = 0; l < 3; l++) { g.fillStyle = `hsl(205,28%,${30 - l * 9}%)`; g.beginPath(); g.moveTo(0, 290); for (let i = 0; i <= 512; i += 8) g.lineTo(i, 190 + l * 22 - Math.abs(Math.sin((i + t * (8 + l * 16)) * 0.011 + l * 2)) * (70 - l * 18)); g.lineTo(512, 290); g.fill(); } } x.tv.t.needsUpdate = true; }
       if (x.on && this.audio?.ctx) { const b = Math.floor(t / 0.3); if (b !== x.beat) { x.beat = b; const v = Math.min(1, 4 / (2 + x.g.position.distanceTo(P.body.pos))); if (b % 2 === 0) this.audio.tone(70, 0.16, 0.3 * v, 'sine', 0.5); this.audio.burst(6500, 1, 0.05, 0.08 * v, 'highpass'); const c = [[220, 262, 330], [175, 220, 262], [131, 165, 196], [196, 247, 294]][Math.floor(b / 8) % 4]; this.audio.tone(c[b * 5 % 3] * 2, 0.22, 0.035 * v, 'square'); } }
     }

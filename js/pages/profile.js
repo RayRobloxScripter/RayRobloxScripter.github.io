@@ -52,7 +52,7 @@ async function main() {
     };
     paint();
   }
-  byOwner(pid).then(rs => { const g = $('#rooms'); g.innerHTML = ''; rs = rs.filter(r => r.public !== false || pid === ME.pid); if (!rs.length) g.innerHTML = '<div class="empty">No rooms yet.</div>'; rs.forEach(r => g.append(roomCard(r))); }).catch(() => { $('#rooms').innerHTML = ''; });
+  byOwner(pid).then(rs => { const g = $('#rooms'); g.innerHTML = ''; if (!rs.length) g.innerHTML = '<div class="empty">No rooms yet.</div>'; rs.forEach(r => g.append(roomCard(r))); }).catch(() => { $('#rooms').innerHTML = ''; });
   listFriends(pid).then(fr => { const box = $('#friends'); box.innerHTML = ''; if (!fr.length) box.innerHTML = '<div class="dim small">No friends yet.</div>'; fr.forEach(f => box.append(el('a', { class: 'frow', href: '/profile.html?u=' + f.pid, html: `<span class="pfp" style="background:${avatarColor(f.pid)}">${esc(initials(f.username))}</span><div class="grow"><div class="fname">${esc(f.username)}</div></div>` }))); }).catch(() => {});
 }
 // 🎁 send coins (your 100 starter coins always stay with you)
