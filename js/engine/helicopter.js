@@ -392,7 +392,8 @@ export class Helicopter {
   unpack(v) {
     this.net = { p: V(...v.p), q: new THREE.Quaternion(...v.q), v: V(...(v.v || [0, 0, 0])), at: performance.now() }; this.coll = v.c || 0; this.rpmT = v.rp || 0; this.engine = v.e || 'OFF'; this.fuel = v.f ?? 1; this.settled = !!v.st; this.sink = v.sk || 0; this.lamp = v.lp == null ? undefined : !!v.lp;
     Object.keys(this.parts).forEach((k, i) => { this.parts[k] = v.dm?.[i] ?? 1; }); this.on = v.on ? { id: v.on[0], pos: V(v.on[1], v.on[2], v.on[3]), q: new THREE.Quaternion(v.on[4], v.on[5], v.on[6], v.on[7]) } : null;
-    if (v.wr && !this.wreck) { this.wreck = true; this.wreckT = 22; this.pos.copy(this.net.p); if (this.sink < 1) { this.boom(); this.cm.crashed(this); } }                                        // passengers are in the crash too else if (!v.wr && this.wreck) { this.wreck = false; this.repair(); }
+    if (v.wr && !this.wreck) { this.wreck = true; this.wreckT = 22; this.pos.copy(this.net.p); if (this.sink < 1) { this.boom(); this.cm.crashed(this); } } // (passengers are in the crash too)
+    else if (!v.wr && this.wreck) { this.wreck = false; this.repair(); }
   }
   follow(dt) {                                                        // someone else is flying
     if (this.on && this.settled) this.ride(dt);
