@@ -11,7 +11,10 @@ import { search, popular, newest, getRoom } from '../core/rooms.js';
 import { listFriends, watchRequests } from '../core/friends.js';
 import { PREMADE, thumbFor } from '../worlds/index.js';
 import { roomCard } from '../core/cards.js';
-import { liveCount } from '../core/servers.js';
+import { liveCount, playerCount, serverKey } from '../core/servers.js';
+import { ACTS } from '../core/party-acts.js';
+import { sayWho } from '../core/access.js';
+import { val } from '../core/firebase.js';
 import * as S from '../core/settings-store.js';
 import { isAdmin } from '../core/moderation.js';
 import { watchParty } from '../core/party.js';
@@ -63,6 +66,7 @@ async function main() {
       </section>
       <section class="hsec"><div class="hsec-head"><h2>Friends <span class="dim" id="frCount"></span></h2><a href="/friends.html">See all ›</a></div><div class="hfriends" id="fr">${spinner()}</div></section>
       <section class="hsec" id="liveSec" style="display:none"><div class="hsec-head"><h2><span class="live-pill sm"><span class="live-dot"></span>LIVE</span> Streams</h2><span class="dim small">Watch people playing right now</span></div><div class="hrow" id="live"></div></section>
+      <section class="hsec" id="hpSec" style="display:none"><div class="hsec-head"><h2>House parties 🎉</h2><span class="dim small">Going on right now</span></div><div class="hrow" id="hp"></div></section>
       <section class="hsec" id="contSec" style="display:none"><div class="hsec-head"><h2>Continue playing 🎮</h2></div><div class="hrow" id="cont"></div></section>
       <section class="hsec"><div class="hsec-head"><h2>Playerr worlds</h2><span class="dim small">Premade by Playerr</span></div><div class="hrow" id="pre"></div></section>
       <section class="hsec"><div class="hsec-head"><h2>Popular rooms</h2><a href="/index.html?list=popular">See all ›</a></div><div class="hrow" id="pop">${spinner()}</div></section>
@@ -81,7 +85,7 @@ async function main() {
   // Playerr worlds
   for (const w of PREMADE.slice(0, 6)) { const c = tile({ title: w.name, by: 'Playerr', img: thumbFor(w.id), bg: w.gradient, href: '/play.html?world=' + w.id, tag: w.tags[0] }); $('#pre').append(c); if (!OFFLINE) liveCount('w_' + w.id).then(n => n && c.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)}</span>`)); }
   continuePlaying();
-  if (!OFFLINE) { liveRow(); setInterval(liveRow, 30000); }
+  if (!OFFLINE) { liveRow(); setInterval(liveRow, 30000); partyRow(); setInterval(partyRow, 30000); }
   if (OFFLINE) { $('#pop').innerHTML = $('#new').innerHTML = '<div class="empty">Offline preview — sign in to see rooms.</div>'; $('#fr').innerHTML = ''; return; }
   watchRequests(reqs => { for (const id of ['#railReq', '#bellReq']) { const b = $(id); if (b) { b.textContent = reqs.length; b.classList.toggle('hide', !reqs.length); } } });
   const fillRow = (sel, rooms) => { const g = $(sel); g.innerHTML = ''; if (!rooms.length) g.innerHTML = '<div class="empty">No rooms yet — be the first to publish one!</div>'; rooms.forEach(rm => g.append(roomTile(rm))); };
@@ -99,6 +103,20 @@ function tile({ title, by, img, bg, href, tag, likes, visits }) {
   return a;
 }
 // 🔴 Streams: people live right now
+// parties at public houses, plus your friends' friends-only ones (the database only lets you see those you could walk into)
+async function partyRow() {
+  if (document.hidden) return; await (told ||= sayWho());
+  const day = Date.now() - 864e5, [all, fr] = await Promise.all([val('houseParties').catch(() => null), listFriends().catch(() => [])]);
+  const list = Object.entries(all || {}).map(([pid, p]) => ({ pid, ...p })), seen = new Set(list.map(p => p.pid)), mates = new Set(fr.map(f => f.pid));
+  await Promise.all(fr.filter(f => f.status?.online && !seen.has(f.pid)).slice(0, 40).map(async f => { const p = await val(`houses/${f.pid}/party`).catch(() => null); if (p) list.push({ pid: f.pid, ...p }); }));
+  const ok = list.filter(p => p.pid !== ME.pid && ACTS[p.act] && p.at > day).sort((a, b) => mates.has(b.pid) - mates.has(a.pid) || b.at - a.at).slice(0, 12);
+  $('#hpSec').style.display = ok.length ? '' : 'none';
+  $('#hp').replaceChildren(...ok.map(p => {
+    const a = ACTS[p.act], t = tile({ title: `Party at ${p.n}’s house`, by: p.n, img: /^[a-z]{1,20}$/.test(p.h) ? `/img/homes/home_${p.h}.jpg` : null, href: `/play.html?house=${encodeURIComponent(p.pid)}${p.s ? '&server=' + encodeURIComponent(p.s) : ''}`, tag: `${a.icon} ${a.name}` });
+    playerCount(serverKey('h_' + p.pid, p.s)).then(n => n && t.querySelector('.ht-stats').insertAdjacentHTML('afterbegin', `<span>👤 ${fmtCount(n)} there</span>`)).catch(() => {}); if (mates.has(p.pid)) t.querySelector('.ht-stats').insertAdjacentHTML('beforeend', '<span>👥 Friend</span>'); return t;
+  }));
+}
+let told = null;
 async function liveRow() {
   const list = await liveStreams().catch(() => []), box = $('#live'); if (!box) return;
   $('#liveSec').style.display = list.length ? '' : 'none';

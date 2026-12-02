@@ -265,6 +265,109 @@
         "t": {
           ".validate": "newData.isNumber()"
         },
+        "party": {
+          ".validate": "newData.hasChildren(['n', 'act', 'at'])",
+          "n": {
+            ".validate": "newData.isString() && newData.val().length <= 20"
+          },
+          "h": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z]{1,20}$/)"
+          },
+          "act": {
+            ".validate": "newData.isString() && newData.val().matches(/^(dj|swim|chill|yacht|movie|fireworks)$/)"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 10000"
+          },
+          "s": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "song": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z]{0,12}$/)"
+          },
+          "songAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "night": {
+            ".validate": "newData.isBoolean()"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "y": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "yaw": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "on": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "tp": {
+          ".validate": "newData.hasChildren(['at', 'x', 'y', 'z'])",
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 10000"
+          },
+          "s": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 6"
+          },
+          "w": {
+            ".validate": "newData.isBoolean()"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "y": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "yaw": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "on": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "houseParties": {
+      ".read": "auth != null",
+      "$pid": {
+        ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && (!newData.exists() || root.child('houses/' + $pid + '/access').val() === 'public')",
+        ".validate": "newData.hasChildren(['n', 'act', 'at'])",
+        "n": {
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "h": {
+          ".validate": "newData.isString() && newData.val().matches(/^[a-z]{1,20}$/)"
+        },
+        "act": {
+          ".validate": "newData.isString() && newData.val().matches(/^(dj|swim|chill|yacht|movie|fireworks)$/)"
+        },
+        "at": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 10000"
+        },
+        "s": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
         "$other": {
           ".validate": false
         }

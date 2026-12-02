@@ -25,6 +25,7 @@ import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Crafts, CraftNet } from '../engine/crafts.js';
 import { House } from '../engine/house.js';
+import { HouseParty } from '../engine/house-party.js';
 import { buildHome, pickHome, HOMES } from '../worlds/homes.js';
 import * as daily from '../core/daily.js';
 import { Npcs } from '../engine/npcs.js';
@@ -306,7 +307,7 @@ async function main() {
   } });
   await crafts.init().catch(e => console.warn('[Playerr] crafts', e));
   // a player's house: furniture, decorating (owner), sitting and sleeping
-  let house = null;
+  let house = null, party = null;
   if (src.house) {
     const H = src.house, path = 'houses/' + H.pid;
     house = new House({ world, player, cam, input, hud, audio, me: ME, owner: H.pid, mine: H.mine, design: H.design, env: H.env, fx: crafts.fx, onEvent: (n, d) => { if (n === 'placed') daily.add('m_home'); if (n === 'sit') daily.once('e_sit', d.id); },
@@ -322,12 +323,14 @@ async function main() {
       a.onclick = async () => {
         if (OFFLINE) return hud.notify('Sign in to have visitors.');
         if (input.locked) document.exitPointerLock(); input.enabled = false; const next = await askAccess({ title: '🚪 Who can visit?', now: H.data.access || 'friends', id: hid, url: houseUrl }); input.enabled = true; if (!next) return;
-        try { await fb.update(fb.r(path), { access: next, n: ME.profile.username, t: Date.now() }); H.data.access = next; if (next === 'link') linkKey(hid).then(keepKey).catch(() => {}); hud.notify('Saved. Your house is open to ' + { public: 'everyone', link: 'anyone with the link', friends: 'your friends', private: 'nobody but you' }[next], 3); } catch (e) { toast(e.message, { kind: 'bad' }); }
+        try { await fb.update(fb.r(path), { access: next, n: ME.profile.username, t: Date.now() }); H.data.access = next; party.list().catch(() => {}); party.paint(); if (next === 'link') linkKey(hid).then(keepKey).catch(() => {}); hud.notify('Saved. Your house is open to ' + { public: 'everyone', link: 'anyone with the link', friends: 'your friends', private: 'nobody but you' }[next], 3); } catch (e) { toast(e.message, { kind: 'bad' }); }
       };
       setTimeout(() => hud.notify(isMobile() ? 'Tap 🛋️ to decorate your house' : 'Press B to decorate your house', 5), 2500);
     }
   }
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
+  if (house) party = new HouseParty({ world, player, cam, input, house, crafts, cars, audio, fx: crafts.fx, me: ME, pid: src.house.pid, mine: src.house.mine, owner: src.house.data?.n || 'The owner', design: src.house.design, fb: OFFLINE ? null : fb, btn: $('#partyBtn'),
+    hud: { notify: (t, s) => hud.notify(t, s), root: () => $('#hud') }, mp: () => mp, sid: () => sid, access: () => src.house.data.access || 'friends' });
   hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, crafts, house, sk: () => sk, sid: () => sid, meta: () => meta, get caster() { return caster; } });
   // 🔴 Go live: stream this game (not from Studio tests, private rooms or private servers)
   if (mp) {
@@ -370,7 +373,7 @@ async function main() {
     const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
     list.unshift({ key, name: src.name, at: Date.now() }); localStorage.setItem('playerr.recent', JSON.stringify(list.slice(0, 12)));
   } catch {}
-  if (OFFLINE) window.__plr = { world, player, cam, input, cars, crafts, house, daily, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
+  if (OFFLINE) window.__plr = { world, player, cam, input, cars, crafts, house, party, daily, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
 
   // done loading
   $('#loading').classList.add('out'); $('#hud').classList.remove('hide');
@@ -420,6 +423,7 @@ async function main() {
     safe('cars', () => cars.update(dt));
     safe('crafts', () => crafts.update(dt));
     safe('house', () => house?.update(dt));
+    safe('party', () => party?.update(dt));
     safe('daily', () => dailyTick(dt));
     safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (crafts.camera(dt)) return; else if (house?.sit) cam.update(dt, house.sit.at, 0.7); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
     safe('hud', () => hud.car(cars.status(), !cars.mine && (house?.sit ? { btn: '🧍 Stand up', hint: isMobile() ? '' : 'Press E to stand up' } : crafts.mine ? crafts.status() : house?.mode ? { hint: '', none: true } : (n => n && { btn: n.icon, hint: isMobile() ? '' : 'Press E to ' + n.text })(house?.near()) || crafts.status())));

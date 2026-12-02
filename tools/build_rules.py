@@ -132,6 +132,9 @@ def FRIEND_OF(pid): return f"(root.child('pidOf/' + auth.uid).exists() && root.c
 def HAS_LINK(i): return f"(root.child('linkKey/' + {i}).exists() && root.child('linkIn/' + {i} + '/' + auth.uid).val() === root.child('linkKey/' + {i}).val())"
 ROOMV = "root.child('rooms/' + $rid)"
 LINK_OWNER = "(($id.beginsWith('h_') && " + OWN("$id.replace('h_', '')") + ") || (!$id.beginsWith('h_') && " + ROOM_OWNER("$id") + "))"
+# house parties: what's on (shared by houses/<owner>/party and the public list), and a place in the world or on a yacht
+PARTY_INFO = {"n": {".validate": "newData.isString() && newData.val().length <= 20"}, "h": {".validate": "newData.isString() && newData.val().matches(/^[a-z]{1,20}$/)"}, "act": {".validate": "newData.isString() && newData.val().matches(/^(dj|swim|chill|yacht|movie|fireworks)$/)"}, "at": {".validate": "newData.isNumber() && newData.val() <= now + 10000"}, "s": {".validate": "newData.isString() && newData.val().length <= 40"}}
+PLACE = {**{k: {".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"} for k in ("x", "y", "z", "yaw")}, "on": {".validate": "newData.isString() && newData.val().length <= 30"}}
 rules = {
   "rules": {
     ".read": False, ".write": False,
@@ -228,7 +231,15 @@ rules = {
       ".read": f"{OWN('$pid')} || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() === 'link' && {HAS_LINK(chr(39) + 'h_' + chr(39) + ' + $pid')}) || ((data.child('access').val() === 'friends' || !data.child('access').exists()) && {FRIEND_OF('$pid')})))",
       ".write": OWN("$pid"),
       "d": {".validate": "newData.isString() && newData.val().length < 250000"}, "access": {".validate": "newData.isString() && newData.val().matches(/^(public|link|friends|private)$/)"},
-      "n": {".validate": "newData.isString() && newData.val().length <= 20"}, "name": {".validate": "newData.isString() && newData.val().length <= 40"}, "t": {".validate": "newData.isNumber()"}, "$other": {".validate": False}}},
+      "n": {".validate": "newData.isString() && newData.val().length <= 20"}, "name": {".validate": "newData.isString() && newData.val().length <= 40"}, "t": {".validate": "newData.isNumber()"},
+      # the party that's on (js/engine/house-party.js) and the last "teleport everyone to you"
+      "party": {".validate": "newData.hasChildren(['n', 'act', 'at'])", **PARTY_INFO, "song": {".validate": "newData.isString() && newData.val().matches(/^[a-z]{0,12}$/)"}, "songAt": {".validate": "newData.isNumber()"}, "night": {".validate": "newData.isBoolean()"}, **PLACE, "$other": {".validate": False}},
+      "tp": {".validate": "newData.hasChildren(['at', 'x', 'y', 'z'])", "at": {".validate": "newData.isNumber() && newData.val() <= now + 10000"}, "s": {".validate": "newData.isString() && newData.val().length <= 40"}, "r": {".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 6"}, "w": {".validate": "newData.isBoolean()"}, **PLACE, "$other": {".validate": False}},
+      "$other": {".validate": False}}},
+    # house parties at public houses, for the home page: only the owner can list their own, and only while the house is public
+    "houseParties": {".read": SIGNED, "$pid": {
+      ".write": f"{OWN('$pid')} && (!newData.exists() || root.child('houses/' + $pid + '/access').val() === 'public')",
+      ".validate": "newData.hasChildren(['n', 'act', 'at'])", **PARTY_INFO, "$other": {".validate": False}}},
     # secret links: only the owner can read the key; a browser can only hand in the right one (so it can't be guessed or listed)
     "linkKey": {"$id": {".read": LINK_OWNER, ".write": LINK_OWNER, ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{16,40}$/)"}},
     "linkIn": {"$id": {"$uid": {".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid && (!newData.exists() || newData.val() === root.child('linkKey/' + $id).val())"}}},

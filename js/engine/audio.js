@@ -111,9 +111,10 @@ export class Audio {
     e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
     setTimeout(() => { e.oscs.forEach(o => o.stop()); e.sub.stop(); }, 1200);
   }
+  calm(on) { this.hush = !on; this.pad?.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.6); }      // the calm background music makes way for a party
   startMusic() {
     const C = this.ctx, chords = [[220, 277.2, 329.6], [196, 246.9, 293.7], [174.6, 220, 261.6], [196, 246.9, 329.6]];
-    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(this.music);
+    const lp = C.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; this.pad = C.createGain(); this.pad.gain.value = this.hush ? 0 : 1; lp.connect(this.pad).connect(this.music);
     let i = 0;
     const play = () => {
       const t = C.currentTime;
