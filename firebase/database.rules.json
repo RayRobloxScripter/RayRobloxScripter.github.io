@@ -373,6 +373,10 @@
         "$other": {
           ".validate": false
         },
+        "house_mansion": {
+          ".write": "(('exvq2i2ucwt7h4w2' != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + 'exvq2i2ucwt7h4w2').val() === root.child('uidmap/' + auth.uid).val()))",
+          ".validate": "newData.val() === true"
+        },
         "gold_vanguard": {
           ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'gold_vanguard' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
         },
@@ -747,6 +751,15 @@
         },
         "pet_tiger": {
           ".write": "($pid != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + $pid).val() === root.child('uidmap/' + auth.uid).val()) && !data.exists() && newData.val() === true && newData.parent().parent().parent().child('wallet/' + $pid + '/last/kind').val() === 'shop' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/item').val() === 'pet_tiger' && newData.parent().parent().parent().child('wallet/' + $pid + '/last/price').val() === 500 && newData.parent().parent().parent().child('wallet/' + $pid + '/last/at').val() === now"
+        }
+      }
+    },
+    "gifts": {
+      "mansion": {
+        ".read": "(('exvq2i2ucwt7h4w2' != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + 'exvq2i2ucwt7h4w2').val() === root.child('uidmap/' + auth.uid).val()))",
+        "$pid": {
+          ".write": "(('exvq2i2ucwt7h4w2' != null && auth != null && root.child('uidmap/' + auth.uid).exists() && root.child('owners/' + 'exvq2i2ucwt7h4w2').val() === root.child('uidmap/' + auth.uid).val()))",
+          ".validate": "newData.child('n').isString() && newData.child('n').val().length <= 20 && newData.child('at').isNumber()"
         }
       }
     },

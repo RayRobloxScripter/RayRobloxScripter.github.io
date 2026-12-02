@@ -250,7 +250,10 @@ rules = {
     "wallet": {"$pid": {".read": OWN("$pid"), ".write": WALLET_WRITE, ".validate": "newData.child('bal').isNumber()",
       "tk": {"done": {"$t": {".validate": "newData.val() === true && $t.matches(/^[emh]_[a-z]{2,12}$/)"}}, "day": {".validate": "newData.isNumber()"}, "sum": {".validate": "newData.isNumber()"}, "at": {".validate": "newData.isNumber()"}, "id": {".validate": "newData.isString()"}, "$other": {".validate": False}},
       "last": {".validate": "newData.child('kind').isString() && newData.child('price').isNumber() && newData.child('price').val() > 0"}}},
-    "ownedAvatars": {"$pid": dict({".read": SIGNED, "$other": {".validate": False}}, **{k: SKIN_RULE(k, v) for k, v in SKIN_PRICES.items()})},
+    "ownedAvatars": {"$pid": dict({".read": SIGNED, "$other": {".validate": False},
+      # the Mansion is never sold: only a moderator can give it or take it back (js/core/gift-home.js)
+      "house_mansion": {".write": ADMIN, ".validate": "newData.val() === true"}}, **{k: SKIN_RULE(k, v) for k, v in SKIN_PRICES.items()})},
+    "gifts": {"mansion": {".read": ADMIN, "$pid": {".write": ADMIN, ".validate": "newData.child('n').isString() && newData.child('n').val().length <= 20 && newData.child('at').isNumber()"}}},
     "owned": {"$pid": {".read": OWN("$pid"), "$k": {".write": OWN("$pid") + " && ((" + OWNED_NEW + ") || (" + OWNED_REFUND + "))"}}},
     # game passes (made by the room's owner)
     "passes": {".read": SIGNED, "$rid": {"$pass": {".write": ROOM_OWNER_HERE,

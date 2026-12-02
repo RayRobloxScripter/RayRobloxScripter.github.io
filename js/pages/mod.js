@@ -6,6 +6,7 @@ import { renderNav } from '../core/nav.js';
 import { applyDeviceClass } from '../core/device.js';
 import { isAdmin, listReports, dismissReport, ban, unban, listBans, hideRoom, deleteMessage, FOREVER } from '../core/moderation.js';
 import { getRoom } from '../core/rooms.js';
+import { givePanel } from '../core/gift-home.js';
 
 const page = $('#page');
 const TYPE = { player: '👤 Player', room: '🏠 Room', chat: '💬 Message' };
@@ -15,8 +16,8 @@ async function main() {
   applyDeviceClass(); renderNav('mod');
   if (!isAdmin()) { page.innerHTML = '<div class="empty">This page is for Playerr moderators.</div>'; return; }
   page.innerHTML = `<h1>Moderation</h1><p class="dim">Review what players reported. Bans stop someone from joining games, chatting and publishing rooms.</p>
-    <div class="row" style="gap:.4rem;margin:1rem 0"><button class="chip on" data-t="reports">Reports</button><button class="chip" data-t="bans">Bans</button></div><div id="body"></div>`;
-  page.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { page.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); (b.dataset.t === 'bans' ? bans : reports)(); });
+    <div class="row" style="gap:.4rem;margin:1rem 0"><button class="chip on" data-t="reports">Reports</button><button class="chip" data-t="bans">Bans</button><button class="chip" data-t="gift">Give the Mansion</button></div><div id="body"></div>`;
+  page.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { page.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b)); ({ bans, gift: () => $('#body').replaceChildren(givePanel('mansion')) }[b.dataset.t] || reports)(); });
   reports();
 }
 

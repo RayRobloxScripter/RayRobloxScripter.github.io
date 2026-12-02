@@ -11,6 +11,8 @@ import { buildItem } from './home-items.js';
 import { seatPose } from './seat-pose.js';
 import { balance, buyAvatar, ownedAvatars, fmtCoins } from '../core/wallet.js';
 import { confirmPurchase } from '../core/purchase.js';
+import { isAdmin } from '../core/moderation.js';
+import { giveHome, givePanel } from '../core/gift-home.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), MAX = 260, SLOTS = 3, UP = V(0, 1, 0), ORIGIN = V(HOUSE.x, HOUSE.y, HOUSE.z), r2 = n => Math.round(n * 100) / 100;
 export class House {
@@ -56,6 +58,7 @@ export class House {
   /* ---------- your saved houses (up to 3), new ones, and the surroundings ---------- */
   async homes() {
     if (!this.mine || !this.saved) return; if (this.mode) this.toggle(false); if (this.input.locked) document.exitPointerLock(); this.input.enabled = false;
+    if (!OFFLINE) this.owned = { ...this.owned, ...await ownedFor(this.owner) };      // they may just have been given a house
     const body = el('div', { class: 'homes' }), grid = (title, note) => { const g = el('div', { class: 'homes-grid' }); body.append(el('div', { class: 'homes-head', html: `<h3>${title}</h3><span class="dim small">${note}</span>` }), g); return g; };
     const card = (g, pic, o, text, cls, on, fn) => { const b = el('button', { class: 'home-card' + (on ? ' on' : ''), html: `<i style="background-image:url('/img/homes/${pic}.jpg')"></i><b>${esc(o.name)}</b><span class="dim small">${esc(o.blurb)}</span><em class="${cls}">${text}</em>` }); b.disabled = on; b.onclick = fn; g.append(b); return b; };
     const paint = () => {
@@ -65,19 +68,21 @@ export class House {
         if (i) { const x = el('button', { class: 'btn sm ghost' }, 'Remove'); x.onclick = async () => { if (!(await confirmBox('Remove this saved house?', `Its furniture layout is deleted. You still own the ${HOMES[h.design].name} and everything you bought.`, 'Remove', true))) return; const old = this.saved; this.saved = old.filter(q => q !== h); try { await this.save(this.json()); } catch (e) { this.saved = old; toast('Couldn’t remove it: ' + e.message, { kind: 'bad' }); } paint(); }; w.append(x); }
       });
       const add = grid('New house', 'Starts with its own furniture. You choose which saved houses to keep.'), envs = grid('Surroundings', 'For the house you’re in. The yacht, the pier and the helicopter are always there.'), price = (o, k) => !o.price ? 'Free' : this.owned[k] ? 'Owned' : '🪙 ' + fmtCoins(o.price), cls = (o, k) => !o.price || this.owned[k] ? '' : 'pay';
-      for (const [id, o] of Object.entries(HOMES)) { const k = homeKey(id); card(add, 'home_' + id, o, price(o, k), cls(o, k), false, async () => { if (await this.own(o, k, '🏠', 'A house')) await this.add(id); paint(); }); }
+      for (const [id, o] of Object.entries(HOMES)) { const k = homeKey(id); if (o.gift && !this.owned[k] && !isAdmin()) continue; card(add, 'home_' + id, o, price(o, k), cls(o, k), false, async () => { if (await this.own(o, k, '🏠', 'A house')) await this.add(id); paint(); }); }
       for (const [id, o] of Object.entries(ENVS)) { const k = envKey(id), on = id === this.env; card(envs, 'env_' + id, o, on ? '✓ You’re here' : price(o, k), cls(o, k), on, async () => { if (await this.own(o, k, '🌲', 'Surroundings for your house')) await this.go({ env: id }); else paint(); }); }
+      if (isAdmin() && !OFFLINE) { body.append(el('div', { class: 'homes-head', html: '<h3>Give the Mansion</h3>' }), givePanel('mansion')); }
     }; paint();
     await modal({ title: '🏠 Your houses', body, wide: true, actions: [{ label: 'Close' }] }); this.input.enabled = true;
   }
   // buy it if it isn't theirs yet
   async own(o, key, icon, subtitle) {
+    if (o.gift && !this.owned[key]) { if (!isAdmin()) return false; try { await giveHome(key.slice(6), this.owner, this.me.profile.username); this.owned[key] = true; } catch (e) { toast('Couldn’t get it: ' + e.message, { kind: 'bad' }); return false; } }
     if (!o.price || this.owned[key]) return true;
     if (!(await confirmPurchase({ title: o.name, subtitle, icon, price: o.price, perks: [...(o.perks || [o.blurb]), 'Yours forever, use it whenever you like'], note: 'You can’t undo this purchase.' }))) return false;
     try { await buyAvatar(key, o.price); this.owned[key] = true; return true; } catch (e) { toast(/permission/i.test(e.message) ? 'Couldn’t buy it. Try again in a moment.' : e.message, { kind: 'bad' }); return false; }
   }
   here() { const { design, env, items, paint } = JSON.parse(this.json()); return { design, env, items, paint }; }
-  switchTo(i) { const to = this.saved[i], saved = [...this.saved]; saved[i] = this.here(); return this.go({ ...to, env: to.env || 'coast', saved }); }
+  switchTo(i) { const to = this.saved[i]; if (HOMES[to.design].gift && !this.owned[homeKey(to.design)]) return toast('You don’t have this house any more.'); const saved = [...this.saved]; saved[i] = this.here(); return this.go({ ...to, env: to.env || 'coast', saved }); }
   // a new house: tick which of the houses you have now to keep (two at most, the new one is the third)
   async add(design) {
     const have = [this.here(), ...this.saved], full = have.length >= SLOTS, body = el('div', { html: `<p class="dim small" style="margin-top:0">${full ? `You have ${SLOTS} saved houses, which is the most you can keep. Untick at least one to make room.` : 'Ticked houses stay saved with their furniture, so you can switch back.'}</p>` });
