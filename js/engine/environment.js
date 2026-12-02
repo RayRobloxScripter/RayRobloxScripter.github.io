@@ -30,6 +30,10 @@ export class Environment {
     scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xc8dcff, 0x4a4234, 0.5); scene.add(this.hemi);
     this.stars = makeStars(); scene.add(this.stars);
+    if (this.opts.blue) {                                    // a deeper blue overhead (worlds you fly in)
+      const g = new THREE.SphereGeometry(1, 32, 24), y = g.attributes.position, c = new Float32Array(y.count * 4); for (let i = 0; i < y.count; i++) c.set([0.16, 0.42, 1.05, this.opts.blue * Math.min(1, Math.max(0, y.getY(i) + 0.02) * 2.4) ** 0.62], i * 4); g.setAttribute('color', new THREE.BufferAttribute(c, 4));
+      this.dome = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, side: THREE.BackSide })); this.dome.scale.setScalar(5200); this.dome.renderOrder = -50; this.dome.frustumCulled = false; this.dome.raycast = () => {}; scene.add(this.dome); this.envDome = new THREE.Mesh(g, this.dome.material.clone()); this.envDome.scale.setScalar(200); this.envScene.add(this.envDome);
+    }
     this.sunDir = new THREE.Vector3();
     this.fogColor = new THREE.Color();
     scene.fog = new THREE.FogExp2(0xbfd3e4, 0.0008);
@@ -63,6 +67,7 @@ export class Environment {
     this.hemi.color.set(moon ? 0x3a4a7a : 0xc8dcff); this.hemi.groundColor.set(moon ? 0x101218 : 0x4a4234);
     this.fogColor.set(0xa9c3dc).lerp(new THREE.Color(0xe7b48f), golden * day).lerp(new THREE.Color(0x0b1220), this.night);
     this.envGround.material.color.set(0x3a3f36).lerp(new THREE.Color(0x0a0c10), this.night);
+    if (this.dome) { this.dome.material.opacity = day * (1 - golden * 0.6); this.dome.material.color.setScalar(1.5); this.envDome.material.opacity = this.dome.material.opacity * 0.35; }
     this.stars.material.opacity = this.night;
     this.stars.visible = this.night > 0.02;
     this.renderer.setNightBoost(1 + this.night * 1.2);
@@ -75,7 +80,7 @@ export class Environment {
     if (underwater) { f.color.set(0x0c4a5e); f.density = 0.06; return; }
     f.color.copy(this.fogColor);
     const want = S.get('fog') ? 0.00055 * (this.opts.fog ?? 1) * (1 + this.night * 0.6) : 0.00004;
-    f.density = Math.max(want, 2.2 / (this.q.drawDistance || 1500) * 0.35);
+    f.density = this.opts.far ? want : Math.max(want, 2.2 / (this.q.drawDistance || 1500) * 0.35);          // far: worlds you fly over see a long way
   }
   rebuildEnvMap() {
     // WebGPU: redraw into the same texture (swapping it for a new one and freeing the old one while frames
@@ -99,7 +104,7 @@ export class Environment {
     this.sun.target.position.set(fx, focus.y, fz);
     this.sun.position.set(fx, focus.y, fz).addScaledVector(this.lightDir, 180);
     this.sky.position.set(focus.x, 0, focus.z);
-    this.stars.position.copy(focus);
+    this.stars.position.copy(focus); this.dome?.position.set(focus.x, 0, focus.z);
   }
 }
 

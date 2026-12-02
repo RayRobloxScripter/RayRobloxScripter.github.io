@@ -5,11 +5,13 @@ import * as THREE from 'three';
 import { simplex, fbm, ridged, smooth, lerp, clamp } from './noise.js';
 import { proc, photo } from './textures.js';
 import { GPU, valueNoise, ownShader } from './gpu.js';
+import { ISLANDS, Y as AIR_Y, built } from '../worlds/airport-layout.js';
 
 const TYPES = {
   island: { size: 1500, height: 95, water: 0, snow: 999 },
   alpine: { size: 1800, height: 260, water: 24, snow: 175 },
   desert: { size: 1600, height: 120, water: -999, snow: 999 },
+  airfield: { size: 8400, height: 0, water: 0, snow: 999 },          // two long flat islands with a runway each (worlds/airport)
   flat: { size: 1200, height: 0, water: -3, snow: 999 },          // "Sculptable land": flat grass to shape in Studio
 };
 // Studio's terrain brushes save two grids in the world's env (world-space cells, so they don't depend on the
@@ -31,7 +33,15 @@ export class Terrain {
   raw(x, z) {
     const { n1, n2, n3, height: H } = this;
     let h;
-    if (this.type === 'alpine') {
+    if (this.type === 'airfield') {
+      h = -30; const wob = n3(x * 0.0016, z * 0.0016) * 70 + n3(x * 0.006, z * 0.006) * 18;
+      for (const I of ISLANDS) {
+        const dx = Math.max(0, Math.abs(x - I.x) - I.a), dz = Math.max(0, Math.abs(z - I.z) - I.b), d = Math.hypot(dx, dz), land = smooth(330 + wob, 95 + wob * 0.2, d), away = smooth(60, 170, d);
+        const back = smooth(90, 420, I.z - I.b - z) * smooth(1250, 500, Math.abs(x - I.x + 150)), hill = back * (60 + ridged(n1, x * 0.0021, z * 0.0021, 5) * 150) * smooth(1250, 620, I.z - I.b - z), hl = smooth(1150, 700, I.z - I.b - z + wob) * smooth(1300, 900, Math.abs(x - I.x)) * (z < I.z ? 1 : 0);
+        h = Math.max(h, -30 + Math.max(land, hl * smooth(0, 60, I.z - I.b - z)) * (36 + away * (fbm(n2, x * 0.004, z * 0.004, 4) * 3.5 + hill)));
+      }
+      for (const [ix, iz, r2, t] of [[-250, -620, 190, 46], [320, 520, 150, 30], [-520, 900, 240, 70], [700, -1250, 260, 90], [-60, 1900, 300, 80]]) { const d = Math.hypot(x - ix, z - iz) + wob * 0.6; h = Math.max(h, -30 + smooth(r2, r2 * 0.2, d) * (30 + t * (0.5 + 0.5 * fbm(n1, x * 0.006, z * 0.006, 4)))); }
+    } else if (this.type === 'alpine') {
       const d = Math.hypot(x * 0.9, z) / (this.size * 0.5);
       const valley = smooth(0.05, 0.55, d + n3(x * 0.003, z * 0.003) * 0.12);
       const peaks = ridged(n1, x * 0.0018, z * 0.0018, 6);
@@ -138,7 +148,7 @@ export class Terrain {
   }
   // how "grassy" a spot is (0..1) — used for grass blades and trees
   grassAt(x, z) {
-    if (this.type === 'desert') return 0;
+    if (this.type === 'desert' || (this.type === 'airfield' && built(x, z))) return 0;
     const h = this.heightAt(x, z), up = this.normalAt(x, z).y;
     return smooth(this.water + 2.2, this.water + 4.5, h) * smooth(0.8, 0.9, up) * (1 - smooth(this.snow - 30, this.snow - 8, h));
   }
@@ -208,7 +218,8 @@ export class Terrain {
     if (h < this.water + 3 || up < 0.86) return null;
     if (kind === 'pine' && h > Math.max(this.snow, 175) + 20) return null;
     if (kind === 'palm' && h > 22) return null;
-    if (kind === 'broad' && (this.type !== 'island' || h > 70)) return null;
+    if (kind === 'broad' && ((this.type !== 'island' && this.type !== 'airfield') || h > 70)) return null;
+    if (this.type === 'airfield') { for (const I of ISLANDS) if (Math.abs(x - I.x) < I.a + 40 && Math.abs(z - I.z) < I.b + 10) return null; }
     for (const f of this.flats) if (Math.hypot(x - f.x, z - f.z) < f.r + 6) return null;
     return h;
   }

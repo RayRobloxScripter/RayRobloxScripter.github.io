@@ -39,16 +39,17 @@ export class World {
     this.renderer = await Renderer.create(this.canvas, q);
     this.canvas = this.renderer.canvas;
     progress(0.1, 'Lighting the sky…');
+    if (d.env.bloom != null) { this.renderer.bloomK = d.env.bloom; const b = this.renderer.bloom; if (b) typeof b.strength === 'number' ? b.strength = 0.32 * d.env.bloom : b.strength.value = 0.32 * d.env.bloom; }
     this.env = new Environment(this.scene, this.renderer, q, d.env);
     await frame();
     progress(0.25, 'Shaping the land…');
     const base = d.base;
-    if (['island', 'alpine', 'desert', 'flat'].includes(base)) {
-      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: base === 'flat' ? Math.min(q.terrainSeg, 300) : q.terrainSeg, sculpt: d.env.sculpt, paint: d.env.paint, ...(d.env.snow != null ? { snow: d.env.snow } : {}), tint: d.env.tint });
+    if (['island', 'alpine', 'desert', 'flat', 'airfield'].includes(base)) {
+      this.terrain = new Terrain({ type: base, seed: d.env.seed ?? 7, flats: d.env.flats || [], segments: base === 'flat' ? Math.min(q.terrainSeg, 300) : base === 'airfield' ? Math.max(q.terrainSeg, 280) : q.terrainSeg, sculpt: d.env.sculpt, paint: d.env.paint, ...(d.env.snow != null ? { snow: d.env.snow } : {}), tint: d.env.tint });
       this.scene.add(this.terrain.mesh);
     }
-    const waterLevel = base === 'alpine' || base === 'flat' ? this.terrain.water : base === 'desert' ? null : base === 'island' || base === 'ocean' || d.env.water != null ? (d.env.water ?? 0) : null;
-    if (waterLevel != null && d.env.water !== false) this.water = createWater(this.scene, q, { level: waterLevel, color: d.env.sea ? new THREE.Color(d.env.sea).getHex() : base === 'alpine' ? 0x0d3b40 : 0x0b3d4c });
+    const waterLevel = base === 'alpine' || base === 'flat' || base === 'airfield' ? this.terrain.water : base === 'desert' ? null : base === 'island' || base === 'ocean' || d.env.water != null ? (d.env.water ?? 0) : null;
+    if (waterLevel != null && d.env.water !== false) this.water = createWater(this.scene, q, { level: waterLevel, ...(base === 'airfield' ? { size: 26000 } : {}), color: d.env.sea ? new THREE.Color(d.env.sea).getHex() : base === 'alpine' ? 0x0d3b40 : 0x0b3d4c });
     if (base === 'baseplate') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Baseplate', locked: true, pos: [0, -0.5, 0], size: [512, 1, 512], material: 'grass', color: '#7fa34f' });
     if (base === 'city') this.addPart({ ...defaults('box'), id: '__baseplate', name: 'Ground', locked: true, pos: [0, -0.5, 0], size: [600, 1, 600], material: 'asphalt', color: '#5a5d63', wet: d.env.weather === 'rain', reflectance: d.env.weather === 'rain' ? 0.5 : 0 });
     await frame();
@@ -187,11 +188,11 @@ export class World {
   // world data for saving (Studio)
   serialize() {
     const parts = [...this.parts.values()].filter(e => !e.data.locked).map(e => { const { _vy, ...d } = e.data; return d; });
-    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, crafts: this.def.crafts || [], folders: this.def.folders || [], gui: this.def.gui || [], tools: this.def.tools || [] };
+    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, crafts: this.def.crafts || [], ...(this.def.airport ? { airport: true } : {}), folders: this.def.folders || [], gui: this.def.gui || [], tools: this.def.tools || [] };
   }
 }
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 function normalise(def = {}) {
-  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', cars: Array.isArray(def.cars) ? def.cars : [], crafts: Array.isArray(def.crafts) ? def.crafts : Object.values(def.crafts || {}), folders: Array.isArray(def.folders) ? def.folders : [],
+  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', airport: def.airport || null, cars: Array.isArray(def.cars) ? def.cars : [], crafts: Array.isArray(def.crafts) ? def.crafts : Object.values(def.crafts || {}), folders: Array.isArray(def.folders) ? def.folders : [],
     gui: Array.isArray(def.gui) ? def.gui : Object.values(def.gui || {}), tools: Array.isArray(def.tools) ? def.tools : Object.values(def.tools || {}) };   // Studio → UI: screen layout and starter tools
 }

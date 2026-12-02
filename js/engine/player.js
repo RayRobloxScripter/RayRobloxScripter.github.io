@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Character } from './character.js';
 
+const UP = new THREE.Vector3(0, 1, 0);
 const SURFACE = { grass: 'grass', sand: 'sand', wood: 'wood', planks: 'wood', metal: 'metal', gold: 'metal', chrome: 'metal', snow: 'snow', water: 'water', plastic: 'plastic', smooth: 'plastic', concrete: 'stone', brick: 'stone', marble: 'stone', rock: 'stone', asphalt: 'stone', glass: 'stone', ice: 'stone' };
 
 export class Player {
@@ -17,6 +18,7 @@ export class Player {
     this.lastGround = null; this.lastGroundPos = new THREE.Vector3();
   }
   respawn() {
+    if (this.cabin) { this.cabin = null; if (this.radius0) this.body.radius = this.radius0; this.character.root.rotation.set(0, this.yaw, 0); }
     const p = this.checkpoint ? this.checkpoint.clone() : this.world.spawnPoint();
     this.body.pos.copy(p).add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.2, (Math.random() - 0.5) * 2));
     this.body.vel.set(0, 0, 0); this.health = 100; this.dead = false;
@@ -30,40 +32,43 @@ export class Player {
   }
   damage(n) { if (this.dead) return; this.health = Math.max(0, this.health - n); this.events.health?.(this.health); if (this.health <= 0) this.kill(); }
   update(dt) {
-    const b = this.body, inp = this.input, phys = this.world.physics;
+    const b = this.body, inp = this.input;
     if (this.dead) { this.character.animate(dt, 0, true); return; }
+    // aboard a plane you walk in the plane's own space (cabin = the plane, lp = where you are in it)
+    if (this.cabin && b.pos.distanceToSquared(this.cabin.local(this.lp)) > 9) { this.cabin = null; if (this.radius0) b.radius = this.radius0; this.character.root.rotation.set(0, this.yaw, 0); }     // (something teleported you)
+    const cab = this.cabin, phys = cab ? cab.phys : this.world.physics;
     // carry the player along with moving platforms
-    if (b.grounded && b.ground && b.ground === this.lastGround && !b.ground.part.craft) {     // (yachts carry you themselves: see crafts.js)
+    if (!cab && b.grounded && b.ground && b.ground === this.lastGround && !b.ground.part.craft) {     // (yachts carry you themselves: see crafts.js)
       const now = b.ground.center;
       b.pos.add(new THREE.Vector3().subVectors(now, this.lastGroundPos));
     }
-    const m = inp.move(), f = this.cam.forward(), r = new THREE.Vector3(-f.z, 0, f.x);
+    const m = inp.move(), f = this.cam.forward(); if (cab) f.applyAxisAngle(UP, -cab.yaw); const r = new THREE.Vector3(-f.z, 0, f.x);
     const wish = new THREE.Vector3().addScaledVector(f, m.z).addScaledVector(r, m.x);
-    const speed = (inp.sprinting() ? this.run : this.walk) * (b.swimming ? 0.55 : 1);
+    const speed = (cab ? (inp.sprinting() ? 4.2 : 2.7) : inp.sprinting() ? this.run : this.walk) * (b.swimming ? 0.55 : 1);
     const want = wish.clone().multiplyScalar(speed);
     const accel = b.grounded ? 14 : b.swimming ? 4 : 2.8, k = 1 - Math.exp(-accel * dt);
     b.vel.x += (want.x - b.vel.x) * k; b.vel.z += (want.z - b.vel.z) * k;
     this.coyote = b.grounded ? 0.12 : Math.max(0, this.coyote - dt);
     if (inp.jumping()) {
       if (b.swimming) b.vel.y = Math.max(b.vel.y, 3.2);
-      else if (this.coyote > 0 && !this.jumpHeld) { b.vel.y = this.jumpV; this.coyote = 0; this.audio?.play('jump'); }
+      else if (this.coyote > 0 && !this.jumpHeld) { b.vel.y = cab ? 4 : this.jumpV; this.coyote = 0; this.audio?.play('jump'); }
       this.jumpHeld = true;
     } else this.jumpHeld = false;
     const vyBefore = b.vel.y;
-    phys.step(b, dt);
+    if (cab) { b.pos.copy(this.lp); phys.step(b, dt); b.swimming = false; this.lp.copy(b.pos); cab.local(this.lp, b.pos); } else phys.step(b, dt);
     this.lastGround = b.grounded ? b.ground : null;
     if (b.ground) this.lastGroundPos.copy(b.ground.center);
     if (b.grounded && !this.wasGrounded && vyBefore < -9) { this.audio?.play('land'); if (vyBefore < -32) this.damage(Math.round((-vyBefore - 32) * 4)); }
-    this.waterFx(dt, vyBefore);
+    if (!cab) this.waterFx(dt, vyBefore);
     this.wasGrounded = b.grounded; this.wasSwimming = b.swimming;
     // face the way we're going (or the camera in shift lock / first person)
     let targetYaw = this.yaw;
     if (inp.locked || this.cam.firstPerson) targetYaw = this.cam.yaw + Math.PI;
-    else if (wish.lengthSq() > 0.01) targetYaw = Math.atan2(wish.x, wish.z);
+    else if (wish.lengthSq() > 0.01) targetYaw = Math.atan2(wish.x, wish.z) + (cab ? cab.yaw : 0);
     let d = targetYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * (1 - Math.exp(-dt * 14));
     const c = this.character.root;
-    c.position.copy(b.pos); c.rotation.y = this.yaw;
+    c.position.copy(b.pos); if (!cab) c.rotation.y = this.yaw;
     c.visible = !this.cam.firstPerson;
     const hs = Math.hypot(b.vel.x, b.vel.z);
     this.character.animate(dt, hs, b.grounded, b.swimming);

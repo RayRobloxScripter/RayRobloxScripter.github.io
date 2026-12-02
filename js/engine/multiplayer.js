@@ -53,7 +53,7 @@ export class Multiplayer {
       this.cb.onChange?.();
     }
     if (v.p) rp.target.fromArray(v.p);
-    rp.si = v.si || null; rp.on = v.on || null; rp.lp = v.lp || null; rp.ly = v.ly || 0;                  // standing on a yacht: where, in the yacht's own space
+    rp.si = v.si || null; rp.on = v.on || null; rp.lp = v.lp || null; rp.ly = v.ly || 0; rp.cy = typeof v.cy === 'string' ? v.cy.slice(0, 40) : null;                  // standing on a yacht: where, in the yacht's own space
     rp.tyaw = v.y ?? rp.tyaw; rp.s = v.s || 0; rp.g = v.g;
     if (v.w === 1 && rp.w !== 1 && this.world.water && !added) { this.world.splashes?.splash(rp.target.x, this.world.water.level, rp.target.z, 9); }
     rp.w = v.w;

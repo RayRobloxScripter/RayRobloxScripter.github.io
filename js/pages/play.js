@@ -24,6 +24,7 @@ import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
 import { Crafts, CraftNet } from '../engine/crafts.js';
+import { Airport } from '../engine/airport.js';
 import { House } from '../engine/house.js';
 import { HouseParty } from '../engine/house-party.js';
 import { buildHome, pickHome, HOMES } from '../worlds/homes.js';
@@ -144,7 +145,7 @@ async function main() {
   let tools = null;             // made once the server is joined (below)
   // pick a server, then multiplayer + chat in it
   let mp = null, chat = null, channel = null, sid = qs.get('server'), sk = src.key, meta = {}, caster = null;
-  const shared = {};
+  const shared = {}, bagStates = new Map(); let airportRef = null;
   if (!OFFLINE && !src.test) {
     const { Multiplayer } = await import('../engine/multiplayer.js');
     const { Chat } = await import('../engine/chat.js');
@@ -183,6 +184,7 @@ async function main() {
     });
     channel = new ServerChannel(sk, (k, v) => {
       if (k.startsWith('_npc_')) return npcs.net(k.slice(5), v);         // NPC positions from the host
+      if (k.startsWith('_ap_')) { bagStates.set(k, v); return airportRef?.net(k, v); }   // suitcases at the airport
       shared[k] = v; scripts.sharedChanged(k, v);
     }, (n, d, from) => {
       if (n === '_hit') return gotHit(d, from);                           // another player's tool hit someone
@@ -301,11 +303,18 @@ async function main() {
   const cars = new Vehicles(world, { audio, cam, input, player, me: ME, hud, net: !OFFLINE && !src.test && (world.def.cars?.length || [...world.parts.values()].some(e => e.data.car)) ? new VehicleNet(sk, ME) : null });
   await cars.init().catch(e => console.warn('[Playerr] cars', e));
   // helicopters and yachts
-  const crafts = new Crafts(world, { audio, cam, input, player, me: { pid: ME.pid || 'me' }, hud, net: !OFFLINE && !src.test ? new CraftNet(sk, ME, fb) : null, onEvent: (n, d) => {
+  const crafts = new Crafts(world, { audio, cam, input, player, me: { pid: ME.pid || 'me', name: ME.profile?.username || 'You' }, hud, net: !OFFLINE && !src.test ? new CraftNet(sk, ME, fb) : null, onEvent: (n, d) => {
     if (n === 'fly') { daily.add('m_fly', d.m); daily.add('h_fly', d.m); daily.best('h_high', d.alt); } else if (n === 'sail') { daily.add('m_sail', d.m); daily.add('h_sail', d.m); }
+    else if (n === 'landed' && d.kind === 'plane') hud.notify(d.ditched ? 'You landed on the water! Get everybody out with O.' : d.v < 1.3 ? `Butter! (${d.v.toFixed(1)} m/s)` : d.v < 2.6 ? `Good landing (${d.v.toFixed(1)} m/s)` : `Hard landing (${d.v.toFixed(1)} m/s)`, 4);
     else if (n === 'landed') { if (d.v && d.v < 2.2 && d.far > 60 && d.health > 0.5) daily.add('h_land'); if (d.v > 0.2) hud.notify(d.v < 1.2 ? `Perfect landing! (${d.v.toFixed(1)} m/s)` : d.v < 2.8 ? `Good landing (${d.v.toFixed(1)} m/s)` : `Rough landing (${d.v.toFixed(1)} m/s)`, 3); } else if (n === 'ride' || n === 'drive') daily.once('e_sit', n + d.kind);
   } });
   await crafts.init().catch(e => console.warn('[Playerr] crafts', e));
+  // the airport world: terminal, gates, security, suitcases (engine/airport.js)
+  let airport = null;
+  if (world.def.airport) try {
+    progress(0.97, 'Opening the airport…'); airport = airportRef = await new Airport(world, { player, cam, input, audio, hud, crafts, tools, fx: crafts.fx, me: { pid: ME.pid || 'me' }, channel: () => channel }).build();
+    for (const [k, v] of bagStates) airport.net(k, v);
+  } catch (e) { console.warn('[Playerr] airport', e); }
   // a player's house: furniture, decorating (owner), sitting and sleeping
   let house = null, party = null;
   if (src.house) {
@@ -373,7 +382,7 @@ async function main() {
     const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
     list.unshift({ key, name: src.name, at: Date.now() }); localStorage.setItem('playerr.recent', JSON.stringify(list.slice(0, 12)));
   } catch {}
-  if (OFFLINE) window.__plr = { world, player, cam, input, cars, crafts, house, party, daily, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
+  if (OFFLINE) window.__plr = { world, player, cam, input, cars, crafts, house, party, airport, daily, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
 
   // done loading
   $('#loading').classList.add('out'); $('#hud').classList.remove('hide');
@@ -397,7 +406,7 @@ async function main() {
   const failed = new Set();
   const safe = (name, fn) => { try { fn(); } catch (e) { if (!failed.has(name)) { failed.add(name); console.error('[Playerr] ' + name + ' failed:', e); } } };
   // E (or the phone button): whatever is closest — a seat, a bed, a helicopter, a car
-  const act = () => { if (house?.sit || (!crafts.mine && !cars.mine && house?.near())) return house.use(); if (cars.mine) return cars.toggleSeat(); if (crafts.toggle()) return; cars.toggleSeat(); };
+  const act = () => { if (airport && !crafts.mine && !cars.mine && !player.cabin && airport.act()) return; if (house?.sit || (!crafts.mine && !cars.mine && house?.near())) return house.use(); if (cars.mine) return cars.toggleSeat(); if (crafts.toggle()) return; cars.toggleSeat(); };
   hud.act = act;
   function loop() {
     requestAnimationFrame(loop);
@@ -409,6 +418,7 @@ async function main() {
       if (house?.key(k)) continue;
       if (crafts.mine && k !== 'KeyE') { crafts.key(k); if (k !== 'KeyG' && !/^Digit/.test(k)) continue; }
       if (spec.target && (k === 'ArrowLeft' || k === 'ArrowRight')) { spec.next(k === 'ArrowLeft' ? -1 : 1); continue; }
+      if (k === 'KeyX' && airport && !player.cabin && airport.eat()) continue;
       tools.key(k);
       if (k === 'KeyG') hud.emoteWheel();
       if (k === 'KeyP' && myPet) { myPet.trick(); petTricks++; }
@@ -423,18 +433,19 @@ async function main() {
     safe('cars', () => cars.update(dt));
     safe('crafts', () => crafts.update(dt));
     safe('house', () => house?.update(dt));
+    safe('airport', () => airport?.update(dt));
     safe('party', () => party?.update(dt));
     safe('daily', () => dailyTick(dt));
-    safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (crafts.camera(dt)) return; else if (house?.sit) cam.update(dt, house.sit.at, 0.7); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
-    safe('hud', () => hud.car(cars.status(), !cars.mine && (house?.sit ? { btn: '🧍 Stand up', hint: isMobile() ? '' : 'Press E to stand up' } : crafts.mine ? crafts.status() : house?.mode ? { hint: '', none: true } : (n => n && { btn: n.icon, hint: isMobile() ? '' : 'Press E to ' + n.text })(house?.near()) || crafts.status())));
+    safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (crafts.camera(dt)) return; else if (house?.sit || airport?.sit) cam.update(dt, (house?.sit || airport.sit).at, 0.7); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
+    safe('hud', () => hud.car(cars.status(), !cars.mine && (house?.sit ? { btn: '🧍 Stand up', hint: isMobile() ? '' : 'Press E to stand up' } : crafts.mine ? crafts.status() : house?.mode ? { hint: '', none: true } : (n => n && { btn: n.icon, hint: isMobile() ? '' : 'Press E to ' + n.text })(house?.near()) || (!player.cabin && airport?.status()) || crafts.status())));
     safe('scripts', () => scripts.update());
     safe('npcs', () => npcs.update(dt));
     safe('joints', () => world.joints?.update(dt, player));
     safe('world', () => world.update(dt, player.body.pos));
     safe('weather', () => weatherFx.update(dt));
-    safe('pet', () => myPet?.update(dt, { pos: player.body.pos, yaw: player.yaw, speed: Math.hypot(player.body.vel.x, player.body.vel.z), emote: player.character.emoting, hidden: player.inCar || !player.character.root.visible }));
-    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState(), ...crafts.netState(), ...(house?.netState() || {}), pt: petId || null, pk: petTricks }); });
-    safe('seats', () => { cars.poseRemotes(mp); crafts.poseRemotes(mp, dt); house?.poseRemotes(mp); });
+    safe('pet', () => myPet?.update(dt, { pos: player.body.pos, yaw: player.yaw, speed: Math.hypot(player.body.vel.x, player.body.vel.z), emote: player.character.emoting, hidden: player.inCar || !!player.cabin || !player.character.root.visible }));
+    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState(), ...crafts.netState(), ...(house?.netState() || {}), ...(airport?.netState() || {}), pt: petId || null, pk: petTricks }); });
+    safe('seats', () => { cars.poseRemotes(mp); crafts.poseRemotes(mp, dt); house?.poseRemotes(mp); airport?.poseRemotes(mp); });
     safe('stream', () => caster?.tick());
     world.render(dt);
     labels.render(world.scene, world.camera);
@@ -466,6 +477,7 @@ async function watchStream(id) {
   const mp = new Multiplayer(world, null, { pid: '__viewer', profile: { username: '' } });
   const cars = new Vehicles(world, {}); await cars.init().catch(() => {});
   const crafts = new Crafts(world, {}); await crafts.init().catch(() => {});
+  const airport = world.def.airport ? await new Airport(world, { crafts }).build().catch(() => null) : null;
   const labels = new CSS2DRenderer({ element: $('#labels') });
   const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
   const resize = () => { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
@@ -490,7 +502,7 @@ async function watchStream(id) {
     const dt = Math.min(0.05, clock.getDelta());
     try {
       if (viewer.update(dt)) waiting.classList.add('hide');
-      world.joints?.update(dt, null);
+      world.joints?.update(dt, null); airport?.update(dt);
       mp.update(dt);
       world.camera.getWorldDirection(focus).multiplyScalar(6).add(world.camera.position);
       world.update(dt, focus);

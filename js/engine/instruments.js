@@ -54,13 +54,15 @@ export function pfd(g, x, y, w, h, s) {
     g.strokeStyle = '#000'; g.lineWidth = 7; const sym = () => { g.beginPath(); g.moveTo(cx - w * 0.15, cy); g.lineTo(cx - w * 0.06, cy); g.lineTo(cx - w * 0.06, cy + 8); g.moveTo(cx + w * 0.15, cy); g.lineTo(cx + w * 0.06, cy); g.lineTo(cx + w * 0.06, cy + 8); g.stroke(); };
     sym(); g.strokeStyle = C.amber; g.lineWidth = 3.5; sym(); g.fillStyle = C.amber; g.fillRect(cx - 3, cy - 3, 6, 6);
     const tw = w * 0.17, th = h * 0.7, ty = y + h * 0.1;
-    tape(g, x, ty, tw, th, s.speed, { step: 20, per: 110, right: false, unit: 'KM/H', red: 280, amber: 245 });
-    tape(g, x + w - tw - w * 0.05, ty, tw, th, s.alt, { step: 10, per: 70, right: true, unit: 'ALT M' });
+    tape(g, x, ty, tw, th, s.speed, { step: 20, per: 110, right: false, unit: 'KM/H', red: s.vmax || 280, amber: s.vamb || 245 });
+    tape(g, x + w - tw - w * 0.05, ty, tw, th, s.alt, { step: s.vmax ? 50 : 10, per: s.vmax ? 350 : 70, right: true, unit: 'ALT M' });
     // vertical speed
-    const vx = x + w - w * 0.045, vm = ty + th / 2, vy = vm - Math.max(-1, Math.min(1, s.vs / 12)) * th / 2; g.fillStyle = 'rgba(8,14,20,.72)'; g.fillRect(vx, ty, w * 0.045, th);
+    const vx = x + w - w * 0.045, vm = ty + th / 2, vy = vm - Math.max(-1, Math.min(1, s.vs / (s.vmax ? 20 : 12))) * th / 2; g.fillStyle = 'rgba(8,14,20,.72)'; g.fillRect(vx, ty, w * 0.045, th);
     g.fillStyle = s.vs < -5 && s.agl < 40 ? C.red : C.green; g.fillRect(vx + 3, Math.min(vm, vy), w * 0.045 - 6, Math.abs(vy - vm)); g.strokeStyle = C.line; g.beginPath(); g.moveTo(vx, vm); g.lineTo(vx + w * 0.045, vm); g.stroke();
     heading(g, x + w * 0.19, y + h * 0.87, w * 0.58, h * 0.13, s.hdg);
     if (s.agl < 150) { g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(cx - w * 0.09, y + h * 0.71, w * 0.18, h * 0.11); txt(g, 'RA ' + s.agl.toFixed(s.agl < 10 ? 1 : 0), cx, y + h * 0.765, h * 0.07, s.agl < 5 ? C.amber : C.green); }
+    if (s.ils) { const a = Math.max(-1, Math.min(1, s.ils.loc)), b = Math.max(-1, Math.min(1, s.ils.gs)), dia = (dx, dy) => { g.fillStyle = C.mag; g.beginPath(); g.moveTo(dx - 7, dy); g.lineTo(dx, dy - 7); g.lineTo(dx + 7, dy); g.lineTo(dx, dy + 7); g.fill(); }; g.strokeStyle = C.dim; g.lineWidth = 2; for (const k of [-1, -0.5, 0.5, 1]) { g.beginPath(); g.arc(cx + k * w * 0.16, y + h * 0.845, 3, 0, 7); g.stroke(); g.beginPath(); g.arc(x + w * 0.745, cy - k * h * 0.22, 3, 0, 7); g.stroke(); } dia(cx + a * w * 0.16, y + h * 0.845); dia(x + w * 0.745, cy - b * h * 0.22); }
+    if (s.mode) txt(g, s.mode, cx, y + h * 0.06, h * 0.06, C.green);
     if (s.hold) txt(g, 'HOVER HOLD', cx, y + h * 0.05, h * 0.06, C.green);
     (s.warn || []).slice(0, 2).forEach((t, i) => { if (Math.floor(performance.now() / 280) % 2) return; const bw = w * 0.56; g.fillStyle = C.red; g.fillRect(cx - bw / 2, y + h * (0.12 + i * 0.12), bw, h * 0.1); txt(g, t, cx, y + h * (0.17 + i * 0.12), h * 0.07, '#fff', 'center', 800); });
   });
@@ -111,4 +113,20 @@ export function yachtHelm(g, x, y, w, h, s) {
   const ry = y + h * 0.72; g.fillStyle = '#26323d'; g.fillRect(tx, ry, tw, h * 0.05); g.fillStyle = C.cyan; g.fillRect(tx + tw / 2 - Math.max(0, s.rudder) * tw / 2, ry, Math.abs(s.rudder) * tw / 2, h * 0.05); g.fillStyle = C.line; g.fillRect(tx + tw / 2 - 1, ry - 3, 2, h * 0.05 + 6); txt(g, 'RUDDER', tx, ry - h * 0.035, h * 0.045, C.dim, 'left');
   bar(g, x + w * 0.62, y + h * 0.83, w * 0.1, h * 0.045, s.fuel, 'FUEL'); bar(g, x + w * 0.86, y + h * 0.83, w * 0.07, h * 0.045, s.hull, 'HULL');
   txt(g, s.anchor ? '⚓ ANCHORED' : 'UNDER WAY', x + w * 0.76, y + h * 0.945, h * 0.06, s.anchor ? C.amber : C.green);
+}
+
+// jet airliner: s = { n1: [l, r], engine, flaps (0-3), gear (0-1), gearBad, fuel, brake, doors: [], parts, spoil, rev, map: { r, x, z, yaw, runways: [{x, z, yaw, len, name}] }, dist }
+export function jetSystems(g, x, y, w, h, s) {
+  g.fillStyle = C.bg; g.fillRect(x, y, w, h); const R = Math.min(w * 0.105, h * 0.17);
+  s.n1.forEach((n, i) => { const cx = x + w * (0.13 + i * 0.24), cy = y + h * 0.24, a0 = Math.PI * 0.75, a = a0 + Math.min(1.1, n) * Math.PI * 1.35; g.lineWidth = 3; g.strokeStyle = C.dim; g.beginPath(); g.arc(cx, cy, R, a0, a0 + Math.PI * 1.35); g.stroke(); g.strokeStyle = C.red; g.beginPath(); g.arc(cx, cy, R, a0 + Math.PI * 1.35, a0 + Math.PI * 1.5); g.stroke(); g.strokeStyle = s.parts[i ? 'engR' : 'engL'] < 0.2 ? C.red : C.green; g.lineWidth = 5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); txt(g, (n * 100).toFixed(0), cx + R * 0.45, cy + R * 0.62, h * 0.085); txt(g, i ? 'N1 R' : 'N1 L', cx, y + h * 0.045, h * 0.05, C.cyan); if (s.rev) txt(g, 'REV', cx, cy - R * 0.35, h * 0.05, C.amber); });
+  const lamp = (t, c, i, on = true) => { const bx = x + w * (0.02 + (i % 3) * 0.163), by = y + h * (0.52 + Math.floor(i / 3) * 0.125); g.strokeStyle = on ? c : '#2a343d'; g.lineWidth = 2; g.strokeRect(bx, by, w * 0.15, h * 0.1); txt(g, t, bx + w * 0.075, by + h * 0.052, h * 0.046, on ? c : C.dim); };
+  lamp(s.gearBad ? 'GEAR !' : s.gear > 0.99 ? 'GEAR DN' : s.gear < 0.01 ? 'GEAR UP' : 'GEAR ···', s.gearBad ? C.red : s.gear > 0.99 ? C.green : s.gear < 0.01 ? C.dim : C.amber, 0); lamp('FLAPS ' + ['0', '1', '2', '3'][s.flaps], s.flaps ? C.green : C.dim, 1); lamp('DOORS', s.doors.some(Boolean) ? C.amber : C.dim, 2, s.doors.some(Boolean));
+  lamp('BRAKE', C.amber, 3, s.brake); lamp('SPOILER', C.cyan, 4, s.spoil > 0.1); lamp('TUG', C.amber, 5, s.push); lamp(s.engine === 'RUN' ? 'ENG ON' : s.engine === 'START' ? 'START…' : 'ENG OFF', s.engine === 'RUN' ? C.green : C.amber, 6); lamp(`FUEL ${Math.round(s.fuel * 100)}`, level(s.fuel), 7); lamp(`HULL ${Math.round(s.parts.hull * 100)}`, level(s.parts.hull), 8);
+  // moving map, the way you're pointing is up
+  const mx = x + w * 0.52, mw = w * 0.48, cx = mx + mw / 2, cy = y + h * 0.68, M = s.map, k = h * 0.6 / M.r; clip(g, mx, y, mw, h, () => {
+    g.fillStyle = '#03080d'; g.fillRect(mx, y, mw, h); g.strokeStyle = '#25313b'; g.lineWidth = 1.5; for (const q of [0.5, 1]) { g.beginPath(); g.arc(cx, cy, M.r * k * q, 0, 7); g.stroke(); txt(g, (M.r * q / 1000).toFixed(1) + ' km', cx, cy - M.r * k * q + h * 0.03, h * 0.038, C.dim); }
+    const to = (px, pz) => { const dx = px - M.x, dz = pz - M.z, c = Math.cos(M.yaw), n = Math.sin(M.yaw); return [cx - (dx * c - dz * n) * k, cy - (dx * n + dz * c) * k]; };
+    for (const [ri, r] of M.runways.entries()) { const sx = Math.sin(r.yaw), cz = Math.cos(r.yaw), a = to(r.x - sx * r.len / 2, r.z - cz * r.len / 2), b = to(r.x + sx * r.len / 2, r.z + cz * r.len / 2), e = to(r.x - sx * (r.len / 2 + 4000), r.z - cz * (r.len / 2 + 4000)), f = to(r.x + sx * (r.len / 2 + 4000), r.z + cz * (r.len / 2 + 4000)); g.setLineDash([6, 8]); g.strokeStyle = 'rgba(255,107,240,.55)'; g.beginPath(); g.moveTo(...e); g.lineTo(...f); g.stroke(); g.setLineDash([]); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.lineWidth = 1.5; const m = to(r.x, r.z); const ox = mx + mw * 0.5, oy = y + h * (0.88 + ri * 0.065); txt(g, `${r.name} ${(Math.hypot(r.x - M.x, r.z - M.z) / 1000).toFixed(1)}km`, ox, oy, h * 0.045, C.cyan); }
+    g.fillStyle = C.amber; g.beginPath(); g.moveTo(cx, cy - 12); g.lineTo(cx - 8, cy + 9); g.lineTo(cx + 8, cy + 9); g.fill(); g.strokeStyle = C.amber; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx, cy - 12); g.lineTo(cx, cy - M.r * k); g.stroke();
+  });
 }

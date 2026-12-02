@@ -149,6 +149,16 @@ html.is-mobile .craft-hud { bottom: auto; top: 58px; width: min(420px, 74vw); } 
 html.is-mobile .craft-hud .cb .hbtn { width: 52px; height: 52px; font-size: 1.2rem; touch-action: none; } html.is-mobile.in-craft .car-hint { top: auto; bottom: 320px; }
 html.is-mobile.in-craft .car-btns { bottom: 300px; }
 
+/* planes and the airport: pop-up choices, captain's announcements */
+.pl-pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 92vw); max-height: 84vh; overflow: auto; padding: 1rem; border-radius: 20px; background: rgba(13,20,36,.94); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 30px 80px rgba(0,0,0,.55); backdrop-filter: blur(16px); color: #fff; pointer-events: auto; z-index: 30; }
+.pl-pop-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; font-size: 1.06rem; }
+.pl-x { flex: none; width: 34px; height: 34px; border: 0; border-radius: 10px; background: rgba(255,255,255,.1); color: #fff; font-size: .95rem; cursor: pointer; } .pl-x:hover { background: rgba(255,255,255,.22); }
+.pl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 8px; } .pl-pre { display: grid; gap: 6px; margin-top: .7rem; }
+.pl-b { padding: .6rem .7rem; border: 1px solid rgba(255,255,255,.1); border-radius: 13px; background: rgba(255,255,255,.07); color: #fff; font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; } .pl-b:hover { background: rgba(255,255,255,.16); } .pl-grid .pl-b i { display: block; font-style: normal; font-size: 1.9rem; margin-bottom: 4px; } .pl-pre .pl-b { text-align: left; } .pl-b.go { background: #168fd6; border-color: transparent; }
+.pl-say { display: flex; gap: 8px; } .pl-say input { flex: 1; min-width: 0; padding: .65rem .8rem; border-radius: 13px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.35); color: #fff; font: inherit; font-size: 1rem; }
+.pl-cap { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; align-items: center; gap: .7rem; max-width: min(620px, 92vw); padding: .7rem .8rem .7rem 1rem; border-radius: 16px; background: rgba(11,31,75,.93); border: 1px solid rgba(120,200,255,.35); color: #fff; font-size: .95rem; line-height: 1.35; pointer-events: auto; z-index: 8; } .pl-cap b { white-space: nowrap; color: #8fd8ff; font-size: .84rem; } .pl-cap.hide { display: none; }
+html.is-mobile .craft-hud.nocanvas canvas { display: none; }
+
 /* decorating your house */
 .deco { position: absolute; right: 14px; top: 64px; bottom: 14px; width: min(330px, 88vw); display: flex; flex-direction: column; gap: .6rem; padding: .9rem; border-radius: 20px; background: rgba(14,17,24,.9); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(16px); pointer-events: auto; z-index: 6; }
 .deco-head { display: flex; align-items: center; gap: .6rem; } .deco-head .grow { flex: 1; } .deco-cats { display: flex; gap: 4px; } .deco-cats button { flex: 1; padding: .42rem 0; border: 0; border-radius: 11px; background: none; font-size: 1.05rem; cursor: pointer; } .deco-cats button:hover { background: rgba(255,255,255,.07); } .deco-cats button.on { background: rgba(255,255,255,.16); }

@@ -87,15 +87,15 @@ export class Renderer {
       this.ao = new GTAOPass(scene, camera, size.w, size.h);
       this.ao.output = GTAOPass.OUTPUT.Default;
       // smoke, spray and other see-through effects must not cast ambient occlusion (they'd show as dark squares)
-      this.ao.overrideVisibility = function () {
+      this.ao._overrideVisibility = function () {
         const cache = this._visibilityCache;
-        this.scene.traverse(o => { cache.set(o, o.visible); if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.depthWrite === false)) o.visible = false; });
+        this.scene.traverse(o => { if (o.visible && (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.material && o.material.depthWrite === false))) { o.visible = false; cache.push(o); } });
       };
       this.ao.blendIntensity = 0.85;
       this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.5, scale: 1, samples: q.preset === 'ultra' ? 16 : 12 });
       this.composer.addPass(this.ao);
     }
-    if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(size.w, size.h), 0.32, 0.55, 0.92); this.composer.addPass(this.bloom); }
+    if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(size.w, size.h), 0.32 * (this.bloomK ?? 1), 0.55, 0.92); this.composer.addPass(this.bloom); }
     this.cinematic = new Cinematic(this, q);
     this.cinematic.rays.enabled = this.cinematic.grade.enabled = effects;
     if (effects) this.composer.addPass(this.cinematic.rays);          // sun rays work on the bright HDR image
@@ -126,7 +126,7 @@ export class Renderer {
       this.ao = a;
       return c => vec4(c.rgb.mul(mix(float(1), a.getTextureNode().r, 0.85)), c.a);
     }));
-    if (q.bloom) imports.push(import('three/addons/tsl/display/BloomNode.js').then(({ bloom }) => c => { const b = bloom(c, 0.32, 0.55, 0.92); this.bloom = b; return c.add(b); }));
+    if (q.bloom) imports.push(import('three/addons/tsl/display/BloomNode.js').then(({ bloom }) => c => { const b = bloom(c, 0.32 * (this.bloomK ?? 1), 0.55, 0.92); this.bloom = b; return c.add(b); }));
     if (aa === 'smaa') imports.push(import('three/addons/tsl/display/SMAANode.js').then(({ smaa }) => ({ last: c => smaa(c) })));
     this.cinematic = new Cinematic(this, q, true);
     const cu = this.cinematic.rays.uniforms, gu = this.cinematic.grade.uniforms;
