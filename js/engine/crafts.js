@@ -129,6 +129,9 @@ export class Crafts {
     const ch = P.character; ch.root.visible = true; ch.root.scale.setScalar(1); ch.root.rotation.set(0, P.yaw, 0); this.cam.dist = this.camWas || 8; this.cam.maxDist = 30;
     c.seats[i] = null; this.net?.release(c, i); this.mine = null; if (c.kind === 'yacht') this.deck = c;
   }
+  // parked: stop running it. What we last heard from the server is older than what we just did, so remember where it
+  // really is, or follow() would pull it back to its old place.
+  handOver(c) { if (this.net) { this.net.send(c, true); c.unpack(c.pack()); } c.simByMe = false; }
   // the stand next to the helipad: puts the helicopter back on its pad, repaired and full of fuel
   atButton() { const P = this.player; return this.heliBtn && P && !P.dead && !this.mine && Math.hypot(P.body.pos.x - this.heliBtn.x, P.body.pos.z - this.heliBtn.z) < 2 && Math.abs(P.body.pos.y - this.heliBtn.y) < 3; }
   callHeli() {
@@ -169,7 +172,7 @@ export class Crafts {
     // yachts first: helicopters may be parked on them
     for (const c of [...this.list].sort((a, b) => (a.kind === 'yacht' ? 0 : 1) - (b.kind === 'yacht' ? 0 : 1))) {
       if (m?.seat.drive && m.craft === c && this.refuel(c, dt)) { c.visual?.(dt); this.net?.send(c); continue; }
-      if (this.owns(c) || !this.net) { const inp = m?.craft === c && m.seat.drive ? this.controls(c) : null; c.step(dt, inp); if (c.kind === 'yacht') c.visual(dt); if (c.kind === 'heli' && !c.settled) { const s = c.vel.length() * dt; c.flown += s; if (inp && c.agl > 2) this.onEvent?.('fly', { m: s, alt: c.agl }); } else if (inp && c.kind === 'yacht') this.onEvent?.('sail', { m: Math.abs(c.u) * dt }); this.net?.send(c); if (!inp && c.kind === 'heli' && c.settled && c.rpm < 0.02 && !c.wreck) c.simByMe = false; if (!inp && c.kind === 'yacht' && Math.abs(c.u) < 0.05 && !c.sunk) c.simByMe = false; if (!this.net) c.simByMe = true; }
+      if (this.owns(c) || !this.net) { const inp = m?.craft === c && m.seat.drive ? this.controls(c) : null; c.step(dt, inp); if (c.kind === 'yacht') c.visual(dt); if (c.kind === 'heli' && !c.settled) { const s = c.vel.length() * dt; c.flown += s; if (inp && c.agl > 2) this.onEvent?.('fly', { m: s, alt: c.agl }); } else if (inp && c.kind === 'yacht') this.onEvent?.('sail', { m: Math.abs(c.u) * dt }); this.net?.send(c); if (!inp && c.kind === 'heli' && c.settled && c.rpm < 0.02 && !c.wreck) this.handOver(c); if (!inp && c.kind === 'yacht' && Math.abs(c.u) < 0.05 && !c.sunk) this.handOver(c); if (!this.net) c.simByMe = true; }
       else c.follow(dt);
       // left behind somewhere, or a wreck nobody looks after: it comes back home
       const lost = !this.anyAboard(c) && (c.wreck ? c.wreckT < -5 || c.kind === 'yacht' : c.pos.distanceTo(c.home.pos) > 12 || c.health < 0.98); c.awayT = lost ? (c.awayT || 0) + dt : 0;
@@ -254,6 +257,8 @@ export class CraftNet {
       const v = s.val(); if (!v) return; c.seatDefs.forEach((_, i) => { const now = v['s' + i] || null; if (c.seats[i] === this.me.pid && now !== this.me.pid && cm.mine?.craft === c && cm.mine.i === i) return; c.seats[i] = now; });
       if (v.h && v.h !== c.hornAt) { if (c.hornAt !== undefined && v.hb !== this.me.pid) cm.horn(c); } c.hornAt = v.h || 0;
       const pilot = c.seats.find((p, i) => p && c.seatDefs[i].drive); if (pilot && pilot !== this.me.pid) c.simByMe = false; if (!v.d) return;
+      // just respawned here, but someone's game was still sending the old wreck: ours is newer, send it again
+      if (v.by !== this.me.pid && c.kind === 'heli' && (v.rv || 0) < (c.rv || 0) && performance.now() - (cm.calledAt ?? -1e9) < 5000) { setTimeout(() => this.send(c, true)); return; }
       if (v.rv != null && v.rv !== c.rv && v.by !== this.me.pid && c.rv !== undefined) { c.simByMe = false; if (c.kind === 'heli') c.repair(); } c.rv = v.rv ?? c.rv; if (!cm.owns(c)) { c.unpack(v.d); if (!c.net0) { c.net0 = true; c.net && (c.kind === 'heli' ? (c.pos.copy(c.net.p), c.q.copy(c.net.q)) : (c.pos.x = c.net.x, c.pos.z = c.net.z, c.yawA = c.net.y)); } }
     }, () => {}));
   }
