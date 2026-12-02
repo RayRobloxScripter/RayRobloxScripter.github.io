@@ -23,6 +23,10 @@ import { GuiLayer } from '../core/gui.js';
 import { ScriptHost } from '../scripting/sandbox.js';
 import { Vehicles } from '../engine/vehicles.js';
 import { VehicleNet } from '../engine/vehicle-net.js';
+import { Crafts, CraftNet } from '../engine/crafts.js';
+import { House } from '../engine/house.js';
+import { buildVilla } from '../worlds/villa.js';
+import * as daily from '../core/daily.js';
 import { Npcs } from '../engine/npcs.js';
 import { gameData } from '../core/gamedata.js';
 import { watchWallet, earnForPlaying, EARN_EVERY, ownedAvatars } from '../core/wallet.js';
@@ -33,7 +37,8 @@ import { listFriends } from '../core/friends.js';
 import { reportDialog, isAdmin } from '../core/moderation.js';
 import { StreamCaster, StreamViewer, streamBlocked } from '../engine/stream.js';
 import { Pet, PETS, petItem } from '../engine/pets.js';
-import { val } from '../core/firebase.js';
+import * as fb from '../core/firebase.js';
+const { val } = fb;
 
 const qs = new URLSearchParams(location.search);
 const loadBar = $('#loadBar'), loadStep = $('#loadStep');
@@ -52,6 +57,20 @@ async function loadDef() {
     const data = await getRoomData(id);
     if (!data) throw new Error('This room has nothing in it yet.');
     return { key: id, room, name: room.name, desc: room.desc, thumb: room.thumb, def: data, maxPlayers: room.maxPlayers || 20, back: '/room.html?id=' + id };
+  }
+  if (qs.get('house')) {                                   // someone's house (?house=<player id>, or "me")
+    const pid = qs.get('house') === 'me' || OFFLINE ? ME.pid || 'me' : qs.get('house'), mine = pid === (ME.pid || 'me');
+    let h = null;
+    if (OFFLINE) h = { d: localStorage.getItem('playerr.house') };
+    else {
+      if (!/^[a-z0-9]{16}$/.test(pid)) throw new Error('That house doesn’t exist.');
+      await fb.set(fb.r('pidOf/' + fb.auth.currentUser.uid), ME.pid).catch(() => {});
+      try { h = await val('houses/' + pid); } catch { throw new Error('This house is private. Only its owner, or their friends, can come in.'); }
+      if (mine && !h) await fb.update(fb.r('houses/' + pid), h = { n: ME.profile.username, access: 'friends', t: Date.now() }).catch(e => console.warn('[Playerr] house', e.message));
+      if (!h) throw new Error('This player hasn’t opened their house yet.');
+    }
+    const n = mine ? ME.profile.username : h.n || 'Someone';
+    return { key: 'h_' + pid, house: { pid, mine, data: h }, name: mine ? 'Your house' : `${n}’s house`, desc: mine ? 'Decorate it, invite friends, take the yacht out.' : `You’re visiting ${n}.`, gradient: 'linear-gradient(135deg,#1d3a5f,#c98a52 60%,#f2d3a2)', def: buildVilla(), maxPlayers: 12, back: '/index.html' };
   }
   if (qs.get('test')) {
     const t = JSON.parse(sessionStorage.getItem('playerr.test') || 'null');
@@ -166,7 +185,7 @@ async function main() {
     });
     mpRef = mp; channelRef = channel;
     if (src.room) addVisit(src.room.id);
-    setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
+    if (!src.house) setPlaying({ id: src.room ? src.room.id : src.key, name: src.name, server: sid });
     addEventListener('pagehide', () => { caster?.stop(); mp.stop(); chat?.stop(); channel?.stop(); setPlaying(null); });
     watchInvites(inv => hud.invite(inv));
     // parties: the leader shares this game (and server) with the party; members get asked to follow
@@ -276,11 +295,31 @@ async function main() {
   // drivable cars (worlds that have them)
   const cars = new Vehicles(world, { audio, cam, input, player, me: ME, hud, net: !OFFLINE && !src.test && (world.def.cars?.length || [...world.parts.values()].some(e => e.data.car)) ? new VehicleNet(sk, ME) : null });
   await cars.init().catch(e => console.warn('[Playerr] cars', e));
+  // helicopters and yachts
+  const crafts = new Crafts(world, { audio, cam, input, player, me: { pid: ME.pid || 'me' }, hud, net: !OFFLINE && !src.test ? new CraftNet(sk, ME, fb) : null, onEvent: (n, d) => {
+    if (n === 'fly') { daily.add('m_fly', d.m); daily.add('h_fly', d.m); daily.best('h_high', d.alt); } else if (n === 'sail') { daily.add('m_sail', d.m); daily.add('h_sail', d.m); }
+    else if (n === 'landed') { if (d.v && d.v < 2.2 && d.far > 60 && d.health > 0.5) daily.add('h_land'); if (d.v > 0.2) hud.notify(d.v < 1.2 ? `Perfect landing! (${d.v.toFixed(1)} m/s)` : d.v < 2.8 ? `Good landing (${d.v.toFixed(1)} m/s)` : `Rough landing (${d.v.toFixed(1)} m/s)`, 3); } else if (n === 'ride' || n === 'drive') daily.once('e_sit', n + d.kind);
+  } });
+  await crafts.init().catch(e => console.warn('[Playerr] crafts', e));
+  // a player's house: furniture, decorating (owner), sitting and sleeping
+  let house = null;
+  if (src.house) {
+    const H = src.house, path = 'houses/' + H.pid;
+    house = new House({ world, player, cam, input, hud, audio, me: ME, owner: H.pid, mine: H.mine, fx: crafts.fx, onEvent: (n, d) => { if (n === 'placed') daily.add('m_home'); if (n === 'sit') daily.once('e_sit', d.id); },
+      save: async json => { H.data.d = json; if (OFFLINE) localStorage.setItem('playerr.house', json); else await fb.update(fb.r(path), { d: json, n: ME.profile.username, access: H.data.access || 'friends', t: Date.now() }); } });
+    house.load(H.data.d).catch(e => console.warn('[Playerr] house', e));
+    if (!OFFLINE && !H.mine) fb.onValue(fb.r(path + '/d'), s => { if (s.val() && s.val() !== H.data.d) { H.data.d = s.val(); house.load(H.data.d); } }, () => {});
+    if (H.mine) {
+      const b = $('#decoBtn'); b.classList.remove('hide'); b.onclick = () => house.toggle(); addEventListener('pagehide', () => { if (house.saveT) house.flush(); });
+      const a = $('#doorBtn'); a.classList.remove('hide'); a.onclick = async () => { if (OFFLINE) return hud.notify('Sign in to have visitors.'); const next = await houseAccess(H.data.access || 'friends'); if (next) { H.data.access = next; await fb.update(fb.r(path), { access: next, n: ME.profile.username, t: Date.now() }).then(() => hud.notify('Saved. Your house is open to ' + { public: 'everyone', friends: 'your friends', private: 'nobody but you' }[next], 3)).catch(e => toast(e.message, { kind: 'bad' })); } };
+      setTimeout(() => hud.notify(isMobile() ? 'Tap 🛋️ to decorate your house' : 'Press B to decorate your house', 5), 2500);
+    }
+  }
   world.renderer.onFallback = () => hud.notify('Shader effects didn’t work on this device, so they’ve been turned off. You can turn them back on in Settings → Graphics.', 8);
-  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, sk: () => sk, sid: () => sid, meta: () => meta, get caster() { return caster; } });
+  hud.bind({ world, player, mp, chat, src, input, audio, scripts, cars, crafts, house, sk: () => sk, sid: () => sid, meta: () => meta, get caster() { return caster; } });
   // 🔴 Go live: stream this game (not from Studio tests, private rooms or private servers)
   if (mp) {
-    caster = new StreamCaster({ world, player, mp, tools, me: ME, src, sk, sid, cars, avatar, pet: () => (petId ? { pt: petId, pk: petTricks } : {}) });
+    caster = new StreamCaster({ world, player, mp, tools, me: ME, src, sk, sid, cars, crafts, avatar, pet: () => (petId ? { pt: petId, pk: petTricks } : {}) });
     const liveBtn = $('#liveBtn'), badge = $('#liveBadge');
     liveBtn.classList.remove('hide');
     const paint = n => { badge.classList.toggle('hide', !caster.live); liveBtn.classList.toggle('on', caster.live); liveBtn.title = caster.live ? 'Stop streaming' : 'Go live'; badge.innerHTML = `<span class="live-dot"></span>LIVE · 👁 ${n ?? caster.viewers}`; };
@@ -303,12 +342,23 @@ async function main() {
     watchWallet(() => {});
     setInterval(async () => { if (document.hidden) return; try { if (await earnForPlaying()) hud.notify('🪙 +5 for playing', 3); } catch (e) { console.warn('[Playerr] coins', e.message); } }, EARN_EVERY);
   }
+  // daily tasks (📋): they count by themselves while you play
+  daily.startDaily((t, s) => hud.notify(t, s)); $('#taskBtn').onclick = () => { input.enabled = false; if (input.locked) document.exitPointerLock(); modal({ title: '📋 Daily tasks', body: daily.dailyList(), actions: [{ label: 'Close' }] }).finally?.(() => { input.enabled = true; }); };
+  if (!src.test) daily.once('e_worlds', src.key);
+  const lastP = player.body.pos.clone(); let dayT = 0, wasJump = false, chatted = 0;
+  const dailyTick = dt => {
+    const b = player.body, d = Math.hypot(b.pos.x - lastP.x, b.pos.z - lastP.z); lastP.copy(b.pos); const car = cars.mine?.seat === 'driver' && cars.mine.car;
+    if (d < 4 && !src.test) { if (car) { const m = Math.abs(car.speed) * dt; daily.add('m_drive', m); daily.add('h_drive', m); daily.best('m_fast', Math.abs(car.speed) * 3.6); } else if (!player.inCar && !crafts.deck) { if (b.swimming) daily.add('e_swim', d); else if (b.grounded) daily.add('e_walk', d); } }
+    if (player.jumpHeld && !wasJump && !b.grounded) daily.add('e_jump'); wasJump = player.jumpHeld;
+    if ((dayT += dt) > 5) { if (!document.hidden && !src.test) { daily.add('m_play', dayT); daily.add('h_play', dayT); if (mp?.remotes.size) daily.add('m_friends', dayT); } dayT = 0; }
+  };
+  hud.emotedDaily = () => daily.add('e_emote'); if (chat) { const send = chat.send.bind(chat); chat.send = async t => { const r = await send(t); daily.add('e_chat'); return r; }; }
   // remember it for Home → Continue playing
-  if (!src.test) try {
+  if (!src.test && !src.house) try {
     const key = src.room ? src.room.id : src.key, list = JSON.parse(localStorage.getItem('playerr.recent') || '[]').filter(g => g.key !== key);
     list.unshift({ key, name: src.name, at: Date.now() }); localStorage.setItem('playerr.recent', JSON.stringify(list.slice(0, 12)));
   } catch {}
-  if (OFFLINE) window.__plr = { world, player, cam, input, cars, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
+  if (OFFLINE) window.__plr = { world, player, cam, input, cars, crafts, house, daily, npcs, scripts, tools, gui, spec: scripts.h.spectate };   // local testing only
 
   // done loading
   $('#loading').classList.add('out'); $('#hud').classList.remove('hide');
@@ -331,6 +381,9 @@ async function main() {
   const cap = world.q.maxFps;
   const failed = new Set();
   const safe = (name, fn) => { try { fn(); } catch (e) { if (!failed.has(name)) { failed.add(name); console.error('[Playerr] ' + name + ' failed:', e); } } };
+  // E (or the phone button): whatever is closest — a seat, a bed, a helicopter, a car
+  const act = () => { if (house?.sit || (!crafts.mine && !cars.mine && house?.near())) return house.use(); if (cars.mine) return cars.toggleSeat(); if (crafts.toggle()) return; cars.toggleSeat(); };
+  hud.act = act;
   function loop() {
     requestAnimationFrame(loop);
     const raw = clock.getDelta();
@@ -338,29 +391,34 @@ async function main() {
     const dt = Math.min(0.05, cap ? acc : raw); acc = 0;
     for (const k of input.consume()) {
       scripts.key(k);
+      if (house?.key(k)) continue;
+      if (crafts.mine && k !== 'KeyE') { crafts.key(k); if (k !== 'KeyG' && !/^Digit/.test(k)) continue; }
       if (spec.target && (k === 'ArrowLeft' || k === 'ArrowRight')) { spec.next(k === 'ArrowLeft' ? -1 : 1); continue; }
       tools.key(k);
       if (k === 'KeyG') hud.emoteWheel();
       if (k === 'KeyP' && myPet) { myPet.trick(); petTricks++; }
-      if (k === 'KeyE') cars.toggleSeat();
+      if (k === 'KeyE') act();
       if (k === 'KeyR' && cars.mine?.car.fuel <= 0) cars.tow();
     }
     // each step is guarded: one failing part must never stop the world from being drawn
     const watching = spec.target ? mp?.remotes.get(spec.target) : null;
     if (spec.target && !watching) spec.next(1);                     // they left: watch someone else
     safe('player', () => { if (watching) player.character.animate(dt, 0, true); else if (!player.inCar) player.update(dt); });
-    safe('tools', () => { if (input.takeClick() && !watching && !player.inCar) tools.use(); tools.update(dt); });
+    safe('tools', () => { if (input.takeClick() && !watching) { if (house?.mode) house.click(); else if (!player.inCar) tools.use(); } tools.update(dt); });
     safe('cars', () => cars.update(dt));
-    safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
-    safe('hud', () => hud.car(cars.status()));
+    safe('crafts', () => crafts.update(dt));
+    safe('house', () => house?.update(dt));
+    safe('daily', () => dailyTick(dt));
+    safe('camera', () => { if (watching) cam.update(dt, watching.pos, 1.6); else if (crafts.camera(dt)) return; else if (house?.sit) cam.update(dt, house.sit.at, 0.7); else if (cars.mine) cam.update(dt, cars.mine.car.pos, 1.35); else cam.update(dt, player.body.pos, player.body.height * 0.9); });
+    safe('hud', () => hud.car(cars.status(), !cars.mine && (house?.sit ? { btn: '🧍 Stand up', hint: isMobile() ? '' : 'Press E to stand up' } : crafts.mine ? crafts.status() : house?.mode ? { hint: '', none: true } : (n => n && { btn: n.icon, hint: isMobile() ? '' : 'Press E to ' + n.text })(house?.near()) || crafts.status())));
     safe('scripts', () => scripts.update());
     safe('npcs', () => npcs.update(dt));
     safe('joints', () => world.joints?.update(dt, player));
     safe('world', () => world.update(dt, player.body.pos));
     safe('weather', () => weatherFx.update(dt));
     safe('pet', () => myPet?.update(dt, { pos: player.body.pos, yaw: player.yaw, speed: Math.hypot(player.body.vel.x, player.body.vel.z), emote: player.character.emoting, hidden: player.inCar || !player.character.root.visible }));
-    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState(), pt: petId || null, pk: petTricks }); });
-    safe('seats', () => cars.poseRemotes(mp));
+    safe('multiplayer', () => { mp?.update(dt); mp?.send({ ...player.netState(), ...tools.netState(), ...crafts.netState(), ...(house?.netState() || {}), pt: petId || null, pk: petTricks }); });
+    safe('seats', () => { cars.poseRemotes(mp); crafts.poseRemotes(mp, dt); house?.poseRemotes(mp); });
     safe('stream', () => caster?.tick());
     world.render(dt);
     labels.render(world.scene, world.camera);
@@ -391,6 +449,7 @@ async function watchStream(id) {
   const { Multiplayer } = await import('../engine/multiplayer.js');
   const mp = new Multiplayer(world, null, { pid: '__viewer', profile: { username: '' } });
   const cars = new Vehicles(world, {}); await cars.init().catch(() => {});
+  const crafts = new Crafts(world, {}); await crafts.init().catch(() => {});
   const labels = new CSS2DRenderer({ element: $('#labels') });
   const sizeLabels = () => labels.setSize(innerWidth, innerHeight); sizeLabels(); addEventListener('resize', sizeLabels);
   const resize = () => { world.camera.aspect = innerWidth / innerHeight; world.camera.updateProjectionMatrix(); }; addEventListener('resize', resize); resize();
@@ -400,7 +459,7 @@ async function watchStream(id) {
   const waiting = el('div', { class: 'watch-wait', html: '<div class="ai-spin"></div> Connecting to the stream…' });
   document.body.append(bar, chatBox, waiting);
   const viewer = new StreamViewer({
-    id, world, mp, cars, me: ME,
+    id, world, mp, cars, crafts, me: ME,
     onChat: (n, text) => { const l = el('div', { class: 'wc-line', html: `<b>${esc(n)}</b> ${esc(text)}` }); chatBox.append(l); while (chatBox.children.length > 8) chatBox.firstChild.remove(); setTimeout(() => l.classList.add('old'), 12000); },
     onViewers: n => { const v = $('#wViewers'); if (v) v.textContent = '👁 ' + n; },
     onEnd: () => { viewer.stop(); document.body.append(el('div', { class: 'loading', style: { zIndex: 99 }, html: `<div class="load-card"><div class="gate-icon">📺</div><h1>The stream ended</h1><p>${esc(st.n)} stopped streaming.</p><a class="btn primary" href="${back}">Back</a></div>` })); },
@@ -478,7 +537,7 @@ function makeHud() {
         rows.slice(0, 12).map(r => `<div class="board-row ${r.me ? 'me' : ''}"><span>${esc(r.name)}</span>${cols.map(c => `<span>${r.me ? esc(stats.get(c)) : '–'}</span>`).join('')}</div>`).join('');
     },
     // car speedometer + fuel gauge, and "press E" hints
-    car(st) {
+    car(st, alt) {
       const panel = $('#carPanel'), hint = $('#carHint'), mob = isMobile();
       if (!panel || !hint) return;
       panel.classList.toggle('hide', !st.inCar || st.seat !== 'driver');
@@ -503,6 +562,8 @@ function makeHud() {
       $('#carBtn').textContent = st.inCar ? '🚪 Get out' : st.seatFree === 'passenger' ? '🚗 Ride' : '🚗 Drive';
       $('#fuelBtn').classList.toggle('hide', !(mob && st.inCar && st.seat === 'driver' && st.nearPump && (st.fuel < 0.999 || st.dented)));
       $('#towBtn').classList.toggle('hide', !(st.inCar && st.empty));
+      // a helicopter, yacht, sofa or bed is closer than any car
+      if (alt) { hint.textContent = alt.hint || ''; hint.classList.toggle('hide', !alt.hint); $('#carBtn').classList.toggle('hide', !alt.btn); if (alt.btn) $('#carBtn').textContent = alt.btn; }
     },
     // Emote wheel: G (or the 💃 button) opens it; click an emote or press 1–5. Moving cancels the emote.
     emoteWheel() {
@@ -513,7 +574,7 @@ function makeHud() {
         close();
         if (ch.emoting === e.id) { ch.stopEmote(); return; }
         if (!(await ch.emote(e.id))) hud.notify('Couldn’t load that emote — try again.');
-        else hud.emoted?.(e.id);
+        else { hud.emoted?.(e.id); hud.emotedDaily?.(); }
       };
       // the free emotes, plus paid ones bought in the Shop
       const list = EMOTES.filter(e => !e.price || hud.ownedEmotes?.has(emoteItem(e.id)));
@@ -549,11 +610,12 @@ function makeHud() {
       addEventListener('keydown', e => {
         if (document.activeElement === input || document.querySelector('.gmenu-back') || document.querySelector('.modal-back')) return;
         if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); openChat(); }
+        if (e.key === 'Escape' && c.house?.escape()) { e.preventDefault(); return; }
         if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); openMenu(c); }
       });
       $('#menuBtn').onclick = () => openMenu(c);
       $('#emoteBtn').onclick = () => hud.emoteWheel();
-      $('#carBtn').onclick = () => c.cars.toggleSeat();
+      $('#carBtn').onclick = () => hud.act();
       $('#towBtn').onclick = () => c.cars.tow();
       const fuelDown = v => { if (v) c.input.keys.add('KeyF'); else c.input.keys.delete('KeyF'); };
       $('#fuelBtn').onpointerdown = () => fuelDown(true); $('#fuelBtn').onpointerup = $('#fuelBtn').onpointerleave = () => fuelDown(false);
@@ -561,6 +623,12 @@ function makeHud() {
     },
   };
   return hud;
+}
+
+// who may visit my house?
+async function houseAccess(now) {
+  const body = el('div', { html: [['friends', '👥 Friends', 'Only people on your friends list'], ['public', '🌍 Everyone', 'Anyone with the link, or from your profile'], ['private', '🔒 Just me', 'Nobody else can come in']].map(([v, t, d]) => `<label class="access-row"><input type="radio" name="acc" value="${v}" ${v === now ? 'checked' : ''}><span><b>${t}</b><br><span class="dim small">${d}</span></span></label>`).join('') });
+  const ok = await modal({ title: '🚪 Who can visit?', body, actions: [{ label: 'Cancel', value: null }, { label: 'Save', primary: true, onClick: () => body.querySelector('input:checked')?.value }] }); return ok || null;
 }
 
 /* ---------------- In-game menu ---------------- */
@@ -667,7 +735,7 @@ function rejoin(c) {
 function helpTab(body) {
   body.innerHTML = isMobile()
     ? `<p><b>Move:</b> the stick at the bottom. Push it all the way to run.</p><p><b>Jump:</b> the ⤒ button. Hold it in water to swim up.</p><p><b>Look around:</b> drag anywhere. Pinch to zoom.</p><p><b>Chat:</b> 💬 · <b>Emotes:</b> 💃</p>`
-    : `<p><b>W A S D</b> or arrow keys — move · <b>Shift</b> — run · <b>Space</b> — jump / swim up</p><p><b>Drag</b> with the mouse — look around · <b>Scroll</b> — zoom (all the way in for first person)</p><p><b>/</b> or <b>Enter</b> — chat · <b>G</b> — emote wheel (then 1–9) · <b>1–9</b> — equip a tool, <b>click</b> to use it · <b>E</b> — get in / out of a car (W/S drive, A/D steer, Space handbrake, hold F at a pump to refuel, R for a tow) · <b>Esc</b> — this menu${S.get('shiftLock') ? ' · <b>Ctrl</b> — shift lock' : ''}</p>`;
+    : `<p><b>W A S D</b> or arrow keys — move · <b>Shift</b> — run · <b>Space</b> — jump / swim up</p><p><b>Drag</b> with the mouse — look around · <b>Scroll</b> — zoom (all the way in for first person)</p><p><b>/</b> or <b>Enter</b> — chat · <b>G</b> — emote wheel (then 1–9) · <b>1–9</b> — equip a tool, <b>click</b> to use it · <b>E</b> — get in / out of a car (W/S drive, A/D steer, Space handbrake, hold F at a pump to refuel, R for a tow)</p><p><b>🚁 Helicopter:</b> <b>E</b> get in · <b>Space</b> start the engine and climb · <b>Shift</b> descend · <b>W S</b> nose down / up · <b>A D</b> bank · <b>Q R</b> turn · <b>H</b> hover hold · <b>V</b> cockpit view · <b>F</b> on a helipad to refuel and repair</p><p><b>🛥️ Yacht:</b> climb aboard at the stern, take the helm on the upper deck with <b>E</b>, <b>X</b> raises the anchor, <b>W S</b> throttle, <b>A D</b> steer. Friends can walk around while you sail.</p><p><b>🏡 Your house:</b> <b>B</b> to decorate · <b>Esc</b> — this menu${S.get('shiftLock') ? ' · <b>Ctrl</b> — shift lock' : ''}</p>`;
 }
 
 main().catch(e => fail(e));

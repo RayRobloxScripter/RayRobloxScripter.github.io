@@ -92,8 +92,8 @@ export class Physics {
             if (!push) continue;
             body.touching.add(c);
             if (c.part.collide === false) continue;
-            body.pos.add(push);
             const len = push.length(), ny = push.y / (len || 1);
+            if (c.part.craft && ny > 0.93) body.pos.y += len / ny; else body.pos.add(push);          // a leaning deck holds you: you don't slide down it
             if (ny > 0.55) { body.grounded = true; body.ground = c; if (body.vel.y < 0) body.vel.y = 0; }
             else if (ny < -0.5) { if (body.vel.y > 0) body.vel.y = 0; }
             else { const n = push.clone().setY(0).normalize(), vn = body.vel.dot(n); if (vn < 0) body.vel.addScaledVector(n, -vn); }
@@ -136,7 +136,7 @@ export class Physics {
     for (let t = 0; t <= max; t += step) { const p = origin.clone().addScaledVector(dir, t); this.nearby(p, 1).forEach(c => set.add(c)); }
     this.nearby(end, 1).forEach(c => set.add(c));
     for (const c of set) {
-      if (c.part.collide === false || (c.part.transparency || 0) > 0.6) continue;
+      if (c.part.collide === false || (c.part.transparency || 0) > 0.6 || (this.ignoreCraft && c.part.craft === this.ignoreCraft)) continue;
       const o = origin.clone().sub(c.center).applyQuaternion(c.inv), d = dir.clone().applyQuaternion(c.inv), h = c.half;
       let t0 = 0, t1 = best, hit = true;
       for (const a of ['x', 'y', 'z']) {

@@ -30,10 +30,11 @@ function aim(bone, child, dir, w) {
 
 // ch: Character. yaw: the car's heading. w: 0 = standing … 1 = fully seated. driver: hands on the wheel.
 // Returns the hips' offset from the character's root (world, after posing).
-export function seatPose(ch, yaw, w, driver = true) {
+export function seatPose(ch, yaw, w, driver = true, tilt = null) {      // tilt: the vehicle's rotation (helicopters bank, boats lean)
   const B = bones(ch);
   if (!B.Hips) return new THREE.Vector3(0, 0.9, 0);
   const F = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), L = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), U = new THREE.Vector3(0, 1, 0);
+  if (tilt) { F.set(0, 0, 1).applyQuaternion(tilt); L.set(1, 0, 0).applyQuaternion(tilt); U.set(0, 1, 0).applyQuaternion(tilt); }
   const v = (f, u, l = 0) => F.clone().multiplyScalar(f).addScaledVector(U, u).addScaledVector(L, l);
   ch.root.updateMatrixWorld(true);
   aim(B.Spine, B.Neck, v(-0.22, 1), w);                                  // leaning back into the seat

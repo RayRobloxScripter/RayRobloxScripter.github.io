@@ -13,7 +13,7 @@ export class FollowCamera {
     this.yaw -= dx * s;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dy * s * (S.get('invertY') ? -1 : 1), -1.25, 1.35);
   }
-  zoom(delta) { this.dist = THREE.MathUtils.clamp(this.dist * (1 + delta * 0.0012), 0.5, 30); }
+  zoom(delta) { this.dist = THREE.MathUtils.clamp(this.dist * (1 + delta * 0.0012), 0.5, this.maxDist || 30); }
   get firstPerson() { return this.cur < 1; }
   forward(out = new THREE.Vector3()) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   update(dt, feet, head = 1.62) {

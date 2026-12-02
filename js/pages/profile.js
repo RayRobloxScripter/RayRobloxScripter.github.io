@@ -45,6 +45,7 @@ async function main() {
       else if (rel === 'received') { b('Accept friend request', 'primary', () => accept(pid)); b('Decline', 'ghost', () => decline(pid)); }
       else if (p.prefs?.friendReqs === 'nobody') acts.append(el('span', { class: 'dim small', text: 'Not accepting friend requests' }));
       else b('Add friend', 'primary', () => sendRequest(pid).then(() => toast('Friend request sent')));
+      acts.append(el('a', { class: 'btn ghost', href: '/play.html?house=' + encodeURIComponent(pid) }, '🏡 Visit house'));
       if (st?.online && st.room?.id) acts.append(el('a', { class: 'btn ghost', href: (st.room.id.startsWith('w_') ? '/play.html?world=' + st.room.id.slice(2) : '/play.html?room=' + st.room.id) + (st.room.server ? '&server=' + st.room.server : '') }, 'Join game'));
       if (!OFFLINE) { const g = el('button', { class: 'btn ghost' }, '🎁 Gift coins'); g.onclick = () => giftDialog(pid, p.username); acts.append(g); }
       const rep = el('button', { class: 'btn ghost', title: 'Report this player' }, '🚩 Report'); rep.onclick = () => reportDialog({ type: 'player', target: pid, targetName: p.username }); acts.append(rep);

@@ -103,6 +103,12 @@ export class World {
     else entry.collider = true;                // added once physics exists (during init)
     if (data.light) entry.light = this.lights?.add(mesh.position, data.light.color || '#ffd9a0', data.light.intensity ?? 25, data.light.range ?? 18);
     if (data.anchored === false) this.dynamic.add(entry);
+    // helipads get their markings and edge lights; in Studio, Helicopter and Yacht blocks show the real thing
+    if (data.pad) import('./crafts.js').then(m => { if (this.parts.get(data.id)?.mesh === mesh) m.padDecor(mesh, data.size, data.shape === 'cylinder'); }).catch(e => console.warn('[Playerr] helipad', e));
+    if ((data.heli || data.yacht) && this.mode === 'studio') {
+      mesh.material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone(); mesh.material.visible = false;
+      import('./crafts.js').then(m => { if (this.parts.get(data.id)?.mesh !== mesh) return; const g = m.craftModel(data.heli ? 'heli' : 'yacht', data.color); g.position.y = -data.size[1] / 2 + (data.yacht ? 1.6 : 0); mesh.add(g); }).catch(e => console.warn('[Playerr] preview', e));
+    }
     // Studio: a Car part shows the real car model (the block stays as an invisible, clickable box)
     if (data.car && this.mode === 'studio') {
       mesh.material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone(); mesh.material.visible = false;
@@ -180,11 +186,11 @@ export class World {
   // world data for saving (Studio)
   serialize() {
     const parts = [...this.parts.values()].filter(e => !e.data.locked).map(e => { const { _vy, ...d } = e.data; return d; });
-    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, folders: this.def.folders || [], gui: this.def.gui || [], tools: this.def.tools || [] };
+    return { base: this.def.base, env: this.def.env, spawn: this.def.spawn, parts, cars: this.def.cars, crafts: this.def.crafts || [], folders: this.def.folders || [], gui: this.def.gui || [], tools: this.def.tools || [] };
   }
 }
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 function normalise(def = {}) {
-  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', cars: Array.isArray(def.cars) ? def.cars : [], folders: Array.isArray(def.folders) ? def.folders : [],
+  return { base: def.base || 'baseplate', env: { time: 14, weather: 'clear', ...(def.env || {}) }, parts: Array.isArray(def.parts) ? def.parts : Object.values(def.parts || {}), spawn: def.spawn, script: def.script || '', cars: Array.isArray(def.cars) ? def.cars : [], crafts: Array.isArray(def.crafts) ? def.crafts : Object.values(def.crafts || {}), folders: Array.isArray(def.folders) ? def.folders : [],
     gui: Array.isArray(def.gui) ? def.gui : Object.values(def.gui || {}), tools: Array.isArray(def.tools) ? def.tools : Object.values(def.tools || {}) };   // Studio → UI: screen layout and starter tools
 }

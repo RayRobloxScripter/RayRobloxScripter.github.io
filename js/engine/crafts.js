@@ -1,0 +1,254 @@
+// Helicopters and yachts in a world: getting in and out, walking around on a yacht that's moving, cameras, controls,
+// sounds, instruments, refuelling, and sharing it all in multiplayer.
+//
+// Who runs it: the pilot's / captain's game simulates the machine and shares it (vehicles/<server>/<id>, ten times a
+// second); everyone else's game glides it to where it should be. Seats are claimed with a transaction, as with cars.
+// On deck: your place on a yacht is kept in the yacht's own space, so you turn and travel with it, and others see you
+// standing exactly where you are.
+import * as THREE from 'three';
+import { Helicopter, buildHeli } from './helicopter.js';
+import { Yacht, buildYacht } from './yacht.js';
+import { Fx, canvasTex } from './craft-kit.js';
+import { seatPose } from './seat-pose.js';
+import { pfd, heliSystems, yachtHelm } from './instruments.js';
+import { isMobile } from '../core/device.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), clamp = THREE.MathUtils.clamp, REFUEL = 6, AWAY = 300;
+const KINDS = { heli: Helicopter, yacht: Yacht };
+export const CRAFT_SIZE = { heli: [2.4, 3.2, 10], yacht: [8.8, 9, 44], pad: [10, 0.3, 10] };
+
+/* ---------- helipads ---------- */
+let padT = null;
+const padTexture = () => padT ??= canvasTex(1024, 1024, (g, w) => {
+  g.fillStyle = '#474c50'; g.fillRect(0, 0, w, w);
+  for (let i = 0; i < 26000; i++) { const v = Math.random(); g.fillStyle = v < 0.5 ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.05)'; g.fillRect(Math.random() * w, Math.random() * w, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3; for (const k of [0.25, 0.5, 0.75]) { g.beginPath(); g.moveTo(w * k, 0); g.lineTo(w * k, w); g.moveTo(0, w * k); g.lineTo(w, w * k); g.stroke(); }
+  g.strokeStyle = '#efb90f'; g.lineWidth = 26; g.beginPath(); g.arc(w / 2, w / 2, w * 0.43, 0, 7); g.stroke();
+  g.strokeStyle = '#f2f2ee'; g.lineWidth = 62; g.beginPath(); for (const s of [-1, 1]) { g.moveTo(w / 2 + s * 130, w / 2 - 205); g.lineTo(w / 2 + s * 130, w / 2 + 205); } g.moveTo(w / 2 - 130, w / 2); g.lineTo(w / 2 + 130, w / 2); g.stroke();
+  g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 0.12; for (let i = 0; i < 500; i++) g.fillRect(Math.random() * w, Math.random() * w, 4 + Math.random() * 30, 1 + Math.random() * 3); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#474c50'; g.fillRect(0, 0, w, w);
+});
+// the markings and edge lights on top of a part marked `pad`
+export function padDecor(mesh, size, round = false) {
+  const g = new THREE.Group(), d = Math.min(size[0], size[2]);
+  const top = new THREE.Mesh(round ? new THREE.CircleGeometry(d / 2 - 0.05, 48).rotateX(-Math.PI / 2) : new THREE.PlaneGeometry(size[0] - 0.1, size[2] - 0.1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.92 }));
+  top.position.y = size[1] / 2 + 0.012; top.receiveShadow = true; g.add(top);
+  const lamp = new THREE.MeshStandardMaterial({ color: '#222', emissive: '#4dff8a', emissiveIntensity: 3 }), lg = new THREE.CylinderGeometry(0.08, 0.11, 0.1, 10);
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, c = Math.sin(a), s = Math.cos(a), k = round ? 1 : 1 / Math.max(Math.abs(c), Math.abs(s)), m = new THREE.Mesh(lg, lamp); m.position.set(c * k * (size[0] / 2 - 0.2), size[1] / 2 + 0.05, s * k * (size[2] / 2 - 0.2)); g.add(m); }
+  g.traverse(o => { o.raycast = () => {}; }); mesh.add(g); return g;
+}
+// Studio preview: the real model inside the block, standing on its bottom
+export function craftModel(kind, color) { const g = kind === 'heli' ? buildHeli(color).root : buildYacht(color).root; const h = new THREE.Group(); h.add(g); if (kind === 'heli') g.position.z = 2.3; g.traverse(o => { o.raycast = () => {}; }); return h; }
+
+/* ---------- sound ---------- */
+class CraftSound {
+  constructor(audio) {
+    const C = this.C = audio.ctx, out = this.out = C.createGain(); out.gain.value = 0; out.connect(audio.sfx);
+    const n = C.createBufferSource(); n.buffer = audio.noise; n.loop = true; this.lp = C.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 240; this.chop = C.createGain(); this.chop.gain.value = 0.5; n.connect(this.lp).connect(this.chop).connect(out); n.start();
+    this.lfo = C.createOscillator(); this.lfo.type = 'sawtooth'; this.lfo.frequency.value = 1; this.lg = C.createGain(); this.lg.gain.value = 0.5; this.lfo.connect(this.lg).connect(this.chop.gain); this.lfo.start();
+    this.whine = C.createOscillator(); this.whine.frequency.value = 200; this.wg = C.createGain(); this.wg.gain.value = 0; this.whine.connect(this.wg).connect(out); this.whine.start();
+    this.hum = C.createOscillator(); this.hum.type = 'sawtooth'; this.hum.frequency.value = 40; this.hg = C.createGain(); this.hg.gain.value = 0; const hl = C.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 220; this.hum.connect(hl).connect(this.hg).connect(out); this.hum.start();
+  }
+  heli(h, d) { const t = this.C.currentTime, r = h.rpm, s = (p, v) => p.setTargetAtTime(v, t, 0.1); s(this.out.gain, Math.min(1, 14 / (d + 8)) ** 1.2 * Math.min(1, r * 1.3 + (h.engine === 'START' ? 0.1 : 0)) * 0.9); s(this.lfo.frequency, Math.max(0.5, r * 21)); s(this.lg.gain, 0.35 + h.coll * 0.35); s(this.lp.frequency, 160 + r * 260 + h.coll * 320); s(this.whine.frequency, 180 + r * 1500); s(this.wg.gain, 0.02 * r); s(this.hg.gain, 0); }
+  yacht(y, d) { const t = this.C.currentTime, p = Math.abs(y.throttle), v = Math.abs(y.u) / 12, s = (a, b) => a.setTargetAtTime(b, t, 0.25); s(this.out.gain, Math.min(1, 16 / (d + 10)) * 0.55); s(this.lfo.frequency, 0.3); s(this.lg.gain, 0.12); s(this.lp.frequency, 200 + v * 900); s(this.chop.gain, 0.12 + v * 0.5); s(this.hum.frequency, 34 + p * 46); s(this.hg.gain, y.anchor ? 0.03 : 0.1 + p * 0.12); s(this.wg.gain, 0); }
+  quiet() { this.out.gain.setTargetAtTime(0, this.C.currentTime, 0.3); }
+}
+
+export class Crafts {
+  // o = { audio, cam, input, player, me, hud, net, onEvent(name, data) }
+  constructor(world, o = {}) { Object.assign(this, o); this.world = world; this.list = []; this.mine = null; this.deck = null; this.pads = []; this.fx = new Fx(world.scene); this.busy = false; this.legend = null; }
+  async init() {
+    const defs = (this.world.def.crafts || []).map(d => ({ ...d }));
+    for (const e of [...this.world.parts.values()]) {
+      const d = e.data, kind = d.heli ? 'heli' : d.yacht ? 'yacht' : null;
+      if (d.pad) this.pads.push({ pos: e.mesh.position, r: Math.max(d.size[0], d.size[2]) / 2 + 1 });
+      if (!kind) continue;
+      const p = e.mesh.position, yaw = e.mesh.rotation.y, off = kind === 'heli' ? 2.3 : 0;
+      defs.push({ kind, id: 'c' + String(d.id).replace(/[^A-Za-z0-9_-]/g, ''), pos: [p.x + Math.sin(yaw) * off, p.y - d.size[1] / 2, p.z + Math.cos(yaw) * off], yaw: THREE.MathUtils.radToDeg(yaw), color: d.color, name: d.name === 'Yacht' ? undefined : d.name }); e.mesh.visible = false; d.collide = false;
+    }
+    for (const d of defs) {
+      if (!KINDS[d.kind] || (d.kind === 'yacht' && this.world.water == null)) continue;
+      const c = new KINDS[d.kind](this, d); if (c.kind === 'heli') { this.mute(c, true); const g = this.ground(c.pos.x, c.pos.y + 3, c.pos.z); this.mute(c, false); c.home.pos.y = c.pos.y = Math.max(g, c.pos.y - 3) + 0.02; c.sync(); } else c.sync(true);
+      this.list.push(c); await new Promise(r => setTimeout(r));
+    }
+    this.docks = [...this.world.parts.values()].filter(e => /^(Pier|Dock|FuelDock)$/i.test(e.data.name)).map(e => e);
+    if (this.list.length && this.net) this.net.start(this);
+    this.world.renderer.r.compile?.(this.world.scene, this.world.camera);
+    return this;
+  }
+  get(id) { return this.list.find(c => c.id === id); }
+  addCollider(c, pos, size, rot, shape, i) { const m = new THREE.Object3D(); m.position.set(...pos); m.rotation.set(...rot); c.root.add(m); return this.world.physics.add(m, { id: `${c.id}_${i}`, name: c.kind === 'heli' ? 'Helicopter' : 'Yacht', shape, size, material: c.kind === 'heli' ? 'metal' : 'wood', collide: true, craft: c.id }); }
+  mute(c, on) { for (const k of c.cols || []) k.part.collide = !on; }
+  // highest solid thing at or below y under (x, z)
+  ground(x, y, z) { const W = this.world; let g = W.terrain ? W.terrain.heightAt(x, z) : -1e9; const d = W.physics.raycast(V(x, y, z), V(0, -1, 0), Math.min(60, y - Math.max(g, W.physics.voidY) + 1), true); if (d < Math.min(60, y - g + 1)) g = Math.max(g, y - d); return g < -1e8 ? W.physics.voidY - 10 : g; }
+  craftAt(p, not) { for (const c of this.list) if (c !== not && c.kind === 'yacht' && c.inside(p)) return c; return null; }
+  platform(p) { const c = this.craftAt(p); if (!c) return V(0, 0, 0); const r = p.clone().sub(c.pos); return c.vel.clone().add(V(c.r * r.z, 0, -c.r * r.x)); }
+  near(c, d) { return this.world.camera.position.distanceTo(c.pos) < d + c.size; }
+  owns(c) { return this.mine?.craft === c && !!this.mine.seat.drive || (c.simByMe && !c.seats.some((s, i) => s && c.seatDefs[i].drive)); }
+  anyAboard(c) { return c.busy || this.deck === c || [...(this.mp?.remotes.values() || [])].some(r => r.on === c.id); }
+  say(t, s = 3) { if (this.sayT !== t || performance.now() - this.sayAt > 2500) { this.sayT = t; this.sayAt = performance.now(); this.hud?.notify(t, s); } }
+  shake(c, k) { if (this.cam && (this.mine?.craft === c || this.deck === c)) this.cam.shake = Math.max(this.cam.shake, Math.min(3, k * 2)); }
+  landed(h) { this.onEvent?.('landed', { v: h.lastTouch || 0, far: h.pos.distanceTo(h.home.pos), roof: !!h.on, health: h.health }); h.lastTouch = 0; }
+  crashed(c) {
+    if (this.mine?.craft === c) { this.leave(true); this.player.kill('Your helicopter crashed'); }
+    else if (this.player && !this.player.dead && this.player.body.pos.distanceTo(c.pos) < 7) this.player.damage(90);
+    this.onEvent?.('crashed', {});
+  }
+
+  /* ---------- seats ---------- */
+  target() {
+    if (!this.player || this.player.dead) return null; const p = this.player.body.pos; let best = null, bd = 2.1;
+    for (const c of this.list) {
+      if (c.wreck || c.sink > 0.5 || p.distanceTo(c.pos) > c.size + 8 || (c.kind === 'heli' && c.vel.length() > 2 && !c.on)) continue;
+      c.seatDefs.forEach((s, i) => { if (c.seats[i]) return; const a = c.local(c.kind === 'heli' ? s.door : s.hip), d = Math.hypot(a.x - p.x, (a.y - p.y - (c.kind === 'heli' ? 0 : 0.6)) * 0.8, a.z - p.z) + (s.drive ? -0.15 : 0); if (d < bd) { bd = d; best = { craft: c, i, seat: s, d }; } });
+    }
+    return best;
+  }
+  async enter(t) {
+    if (this.busy || this.mine) return; this.busy = true;
+    try {
+      if (this.net && !(await this.net.claim(t.craft, t.i))) { this.say('Someone just sat there.'); return; }
+      const { craft: c, i, seat } = t, P = this.player; c.seats[i] = this.me.pid; this.mine = { craft: c, i, seat, yaw: c.yaw }; P.inCar = true; P.body.vel.set(0, 0, 0); P.character.stopEmote?.(); this.deck = null;
+      this.camWas = this.cam.dist; this.cam.maxDist = 90;
+      if (seat.drive) { c.simByMe = true; this.cam.dist = c.camDist; this.cam.yaw = c.yaw + Math.PI; this.cam.pitch = c.kind === 'yacht' ? 0.3 : 0.2; if (c.kind === 'yacht' && c.anchor) this.say('You have the helm. Press X to raise the anchor, then W to go.', 5); else if (c.kind === 'heli') this.say(isMobile() ? 'Hold ▲ to start the engine and lift off' : 'Hold Space to start the engine and lift off', 5); this.onEvent?.('drive', { kind: c.kind }); }
+      else { this.cam.dist = c.kind === 'heli' ? 11 : Math.min(this.camWas, 5); this.say(c.kind === 'heli' ? 'You’re a passenger. Zoom in to look out of the window.' : 'Press E to stand up.', 3); this.onEvent?.('ride', { kind: c.kind }); }
+    } finally { this.busy = false; }
+  }
+  leave(force = false) {
+    const m = this.mine; if (!m) return; const { craft: c, i, seat } = m, P = this.player;
+    if (!force && c.kind === 'heli' && !c.settled && c.agl > 1.5 && !(performance.now() - (this.jumpAt || 0) < 2500)) { this.jumpAt = performance.now(); this.say('You’re in the air! Press E again to jump out.', 2.5); return; }
+    const at = c.local(seat.door); if (c.kind === 'heli') { if (c.sink) at.y = Math.max(at.y, this.world.water.level - 0.6); else { this.mute(c, true); at.y = Math.max(at.y, this.ground(at.x, at.y + 1.4, at.z) + 0.03); this.mute(c, false); } } else at.y += 0.08;
+    P.body.pos.copy(at); P.body.vel.copy(c.vel); if (c.kind === 'heli' && c.settled) P.body.vel.set(0, 0, 0); P.inCar = false; P.yaw = c.yaw + (seat.yaw || 0); P.lastGround = null;
+    const ch = P.character; ch.root.visible = true; ch.root.scale.setScalar(1); ch.root.rotation.set(0, P.yaw, 0); this.cam.dist = this.camWas || 8; this.cam.maxDist = 30;
+    c.seats[i] = null; this.net?.release(c, i); this.mine = null; if (c.kind === 'yacht') this.deck = c;
+  }
+  // E: sit down / get in, stand up / get out. Returns true if it did something.
+  toggle(carDist = Infinity) { if (this.mine) { this.leave(); return true; } const t = this.target(); if (!t || t.d > carDist) return false; this.enter(t); return true; }
+  seatCh(ch, c, seat) {
+    const tilt = c.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, seat.yaw || 0)); ch.root.scale.setScalar(c.kind === 'heli' ? 0.88 : 1); ch.root.quaternion.copy(tilt);
+    const off = seatPose(ch, 0, 1, !!seat.drive, tilt); ch.root.position.copy(c.local(seat.hip)).sub(off); ch.root.updateMatrixWorld(true);
+  }
+  key(k) {
+    const m = this.mine, c = m?.craft; if (!c) return;
+    if (k === 'KeyV' && (m.seat.drive || c.kind === 'heli')) { if (this.cam.dist < 1) this.cam.dist = m.seat.drive ? c.camDist : 11; else { this.cam.dist = 0.5; this.cam.yaw = c.yaw + Math.PI + (m.seat.yaw || 0); this.cam.pitch = 0.2; } }
+    if (!m.seat.drive) { if (c.kind === 'yacht' && k === 'KeyM') this.ask(c, 'music'); return; }
+    if (c.kind === 'heli') { if (k === 'KeyH') { c.hold = c.hold ? null : c.settled ? null : { y: null, p: null }; this.say(c.hold ? 'Hover hold on: let go of the keys and it stays put' : 'Hover hold off', 2.5); } if (k === 'KeyL') c.lamp = !(c.lamp ?? this.world.env?.night > 0.3); }
+    else { if (k === 'KeyX') { if (!c.anchor && Math.abs(c.u) > 3) return this.say('Slow down before dropping the anchor.'); c.anchor = !c.anchor; c.throttle = 0; this.audio?.burst?.(300, 2, 0.9, 0.4); this.say(c.anchor ? '⚓ Anchor down' : '⚓ Anchor up. You’re free to go!', 2.5); } if (k === 'KeyL') c.lightsOn = !c.lightsOn; if (k === 'KeyM') c.music = !c.music; if (k === 'KeyH') { this.horn(c); this.net?.horn(c); } }
+  }
+  ask(c, what) { if (this.owns(c) || !this.net) c[what] = !c[what]; else this.say('Ask the captain (M at the helm).', 2.5); }
+  horn(c) { const d = this.world.camera.position.distanceTo(c.pos), v = Math.min(0.3, 12 / (d + 30)); for (const f of [92, 116, 138]) this.audio?.tone?.(f, 2.2, v, 'sawtooth'); }
+  controls(c) {
+    const I = this.input, t = I.touch, b = this.btn || {}, d = (...k) => (I.enabled && I.down(...k) ? 1 : 0);
+    if (c.kind === 'heli') return { up: !!(d('Space') || t.jump || b.up), down: !!(d('ShiftLeft', 'ShiftRight', 'KeyC') || b.down), pitch: clamp(d('KeyW', 'ArrowUp') - d('KeyS', 'ArrowDown') + t.z, -1, 1), roll: clamp(d('KeyD') - d('KeyA') + t.x, -1, 1), yaw: clamp(d('KeyQ', 'ArrowLeft') - d('KeyR', 'ArrowRight') + (b.left ? 1 : 0) - (b.right ? 1 : 0), -1, 1) };
+    return { up: !!d('KeyW', 'ArrowUp') || t.z > 0.4, down: !!d('KeyS', 'ArrowDown') || t.z < -0.4, yaw: clamp(d('KeyA', 'ArrowLeft') - d('KeyD', 'ArrowRight') - t.x, -1, 1) };
+  }
+
+  /* ---------- every frame ---------- */
+  update(dt) {
+    if (!this.list.length) { this.fx.update(dt); return; }
+    const P = this.player, m = this.mine;
+    // standing on a yacht? (a jump keeps you aboard)
+    if (P && !m) {
+      const gc = P.body.ground?.part.craft, g = gc && this.get(gc);
+      if (g?.kind === 'yacht') this.deck = g; else if (this.deck && (P.body.swimming || P.dead || !this.deck.inside(P.body.pos) || (P.body.grounded && P.body.ground !== this.lastG))) this.deck = null; this.lastG = P.body.ground;
+    }
+    const before = this.deck && { m: this.deck.root.matrixWorld.clone().invert(), yaw: this.deck.yaw }, seatYaw = m?.craft.yaw;
+    // yachts first: helicopters may be parked on them
+    for (const c of [...this.list].sort((a, b) => (a.kind === 'yacht' ? 0 : 1) - (b.kind === 'yacht' ? 0 : 1))) {
+      if (m?.seat.drive && m.craft === c && this.refuel(c, dt)) { c.visual?.(dt); this.net?.send(c); continue; }
+      if (this.owns(c) || !this.net) { const inp = m?.craft === c && m.seat.drive ? this.controls(c) : null; c.step(dt, inp); if (c.kind === 'yacht') c.visual(dt); if (c.kind === 'heli' && !c.settled) { const s = c.vel.length() * dt; c.flown += s; if (inp && c.agl > 2) this.onEvent?.('fly', { m: s, alt: c.agl }); } else if (inp && c.kind === 'yacht') this.onEvent?.('sail', { m: Math.abs(c.u) * dt }); this.net?.send(c); if (!inp && c.kind === 'heli' && c.settled && c.rpm < 0.02 && !c.wreck) c.simByMe = false; if (!inp && c.kind === 'yacht' && Math.abs(c.u) < 0.05 && !c.sunk) c.simByMe = false; if (!this.net) c.simByMe = true; }
+      else c.follow(dt);
+      // left behind somewhere, or a wreck nobody looks after: it comes back home
+      const lost = !this.anyAboard(c) && (c.wreck ? c.wreckT < -5 || c.kind === 'yacht' : c.pos.distanceTo(c.home.pos) > 12 || c.health < 0.98); c.awayT = lost ? (c.awayT || 0) + dt : 0;
+      if (c.awayT > (c.wreck ? 3 : AWAY) + (this.net && !c.simByMe ? 4 + (this.jit ??= Math.random() * 8) : 0)) { c.awayT = 0; c.simByMe = true; c.respawn(); }
+    }
+    if (this.deck && before && !P.inCar) {                            // carried along by the deck
+      const M = this.deck.root.matrixWorld.clone().multiply(before.m), d = this.deck.yaw - before.yaw; P.body.pos.applyMatrix4(M); P.body.vel.applyAxisAngle(UP, d); P.yaw += d; this.cam.yaw += d; P.character.root.position.copy(P.body.pos); P.character.root.rotation.y = P.yaw;
+      if (this.cam.inited) this.cam.target.applyMatrix4(M);
+    }
+    if (m && this.mine) {
+      const c = m.craft, ch = P.character; ch.animate(dt, 0, true); this.seatCh(ch, c, m.seat); P.body.pos.copy(c.local(m.seat.hip)).y -= 0.5; P.body.vel.set(0, 0, 0); P.yaw = c.yaw + (m.seat.yaw || 0);
+      const d = Math.atan2(Math.sin(c.yaw - seatYaw), Math.cos(c.yaw - seatYaw)); if (this.cam.dist < 1 || !m.seat.drive) this.cam.yaw += d; else if (c.vel.length() > 3) { let e = c.yaw + Math.PI - this.cam.yaw; e = Math.atan2(Math.sin(e), Math.cos(e)); this.cam.yaw += e * (1 - Math.exp(-dt * (c.kind === 'yacht' ? 0.7 : 1.6))); }
+      ch.root.visible = this.cam.dist >= 1;
+      if (c.kind === 'heli' && c.sink > 5) { this.leave(true); this.say('The helicopter sank. Swim!', 3); }
+    } else if (P && !P.dead && !P.inCar) for (const h of this.list) {                        // spinning blades are deadly
+      if (h.kind !== 'heli' || h.rpm < 0.3 || h.wreck) continue; const l = h.toLocal(P.body.pos.clone()), top = l.y + P.body.height;
+      if ((h.parts.tail > 0 && Math.hypot(l.z + 7.1, Math.max(0, Math.max(l.y - 1.98, 1.98 - top))) < 1.0 && Math.abs(l.x) < 0.75) || (h.parts.rotor > 0 && top > 3.0 && l.y < 3.15 && Math.hypot(l.x, l.z) < 5.2)) P.kill(l.z < -5 ? 'You walked into the tail rotor' : 'You hit the rotor blades');
+    }
+    this.fx.update(dt, (x, y, z) => this.ground(x, y, z)); this.sounds(dt); this.panel(dt);
+  }
+  refuel(c, dt) {
+    const still = c.kind === 'heli' ? c.settled : Math.abs(c.u) < 0.6, at = still && this.serviceAt(c); this.canFuel = at && (c.fuel < 0.995 || c.health < 0.995); this.fuelling = false;
+    if (!this.canFuel || !(this.input.down('KeyF') || this.btn?.fuel) || (c.kind === 'heli' && c.rpm > 0.3)) { if (this.canFuel && this.input.down('KeyF')) this.say('Let the rotor stop first (Shift).', 2); return false; }
+    this.fuelling = true; c.fuel = Math.min(1, c.fuel + dt / REFUEL); c.fixT = (c.fixT || 0) + dt; if (c.health < 0.995 && c.fixT > 4) { c.fixT = 0; c.repair(); this.say('Good as new 🔧', 3); this.audio?.play('win'); } if (c.kind === 'heli') { c.rpm *= Math.exp(-dt); this.net?.send(c); } return true;
+  }
+  serviceAt(c) { return c.kind === 'heli' ? this.pads.some(p => Math.hypot(p.pos.x - c.pos.x, p.pos.z - c.pos.z) < p.r && Math.abs(p.pos.y - c.pos.y) < 2) : c.pos.distanceTo(c.home.pos) < 30 || this.docks.some(e => Math.hypot(e.mesh.position.x - c.pos.x, e.mesh.position.z - c.pos.z) < 36); }
+  // → true if it placed the camera
+  camera(dt) {
+    const m = this.mine, cam = this.cam; if (!m) return false; const c = m.craft, fp = cam.dist < 1, driverView = m.seat.drive || c.kind === 'heli';
+    if (fp) {
+      const eye = c.local(m.seat.hip.clone().add(V(0, c.kind === 'heli' ? 0.66 : 0.74, 0.1).applyAxisAngle(UP, m.seat.yaw || 0))), q = c.q.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-cam.pitch, cam.yaw - c.yaw, 0, 'YXZ')));
+      if (cam.shake > 0) { cam.shake = Math.max(0, cam.shake - dt * 2); eye.x += (Math.random() - 0.5) * cam.shake * 0.05; eye.y += (Math.random() - 0.5) * cam.shake * 0.05; }
+      cam.camera.position.copy(eye); cam.camera.quaternion.copy(q); cam.cur = 0; cam.target.copy(eye); return true;
+    }
+    this.world.physics.ignoreCraft = driverView ? c.id : null; cam.update(dt, driverView ? c.pos : c.local(m.seat.hip.clone()), driverView ? c.camHead : 0.7); this.world.physics.ignoreCraft = null; return true;
+  }
+  sounds() {
+    const A = this.audio; if (!A?.ctx) return; this.snd ??= [new CraftSound(A), new CraftSound(A)]; const at = this.world.camera.position, best = k => this.list.filter(c => c.kind === k && (k === 'yacht' ? !c.sunk : c.rpm > 0.02)).map(c => [c, c.pos.distanceTo(at)]).sort((a, b) => a[1] - b[1])[0];
+    const h = best('heli'), y = best('yacht'); h && h[1] < 260 ? this.snd[0].heli(h[0], h[1]) : this.snd[0].quiet(); y && y[1] < 140 ? this.snd[1].yacht(y[0], Math.max(0, y[1] - 12)) : this.snd[1].quiet();
+    if (y?.[0].music && y[1] < 45) { const t = performance.now() / 1000, beat = Math.floor(t / 0.24); if (beat !== this.beat) { this.beat = beat; const v = Math.min(1, 14 / (y[1] + 6)), bar = Math.floor(beat / 16) % 4, ch = [[220, 261.6, 329.6], [174.6, 220, 261.6], [130.8, 164.8, 196], [196, 246.9, 293.7]][bar]; if (beat % 4 === 0) A.tone(62, 0.2, 0.32 * v, 'sine', 0.5); if (beat % 4 === 2) A.burst(7000, 1, 0.06, 0.12 * v, 'highpass'); if (beat % 16 === 0) ch.forEach(f => A.tone(f, 3.2, 0.035 * v, 'triangle')); A.tone(ch[(beat * 5) % 3] * (beat % 8 > 4 ? 4 : 2), 0.16, 0.028 * v, 'square'); if (beat % 2) A.tone(ch[0] / 2, 0.18, 0.09 * v, 'sawtooth'); } }
+  }
+  // the instrument panel on your screen
+  panel(dt) {
+    const box = this.box ??= document.getElementById('craftHud'); if (!box || !this.player) return; const m = this.mine, on = !!m && (m.seat.drive || m.craft.kind === 'heli') && (this.cam.dist >= 1 || isMobile()); box.classList.toggle('hide', !on); document.documentElement.classList.toggle('in-craft', !!m); if (!on) return;
+    const c = m.craft, cv = box.querySelector('canvas'), key = c.kind + !!m.seat.drive; if (this.legend !== key) { this.legend = key; cv.width = c.kind === 'heli' ? 1180 : 1100; cv.height = c.kind === 'heli' ? 420 : 480; const k = (a, b) => `<span><kbd>${a}</kbd>${b}</span>`; box.querySelector('.ck').innerHTML = isMobile() || !m.seat.drive ? '' : c.kind === 'heli' ? k('Space', 'up') + k('Shift', 'down') + k('W S', 'nose') + k('A D', 'bank') + k('Q R', 'turn') + k('H', 'hover hold') + k('L', 'light') + k('V', 'cockpit') + k('E', 'get out') : k('W S', 'throttle') + k('A D', 'steer') + k('X', 'anchor') + k('L', 'lights') + k('M', 'music') + k('H', 'horn') + k('V', 'bridge view') + k('E', 'leave helm'); this.touchButtons(c, m); }
+    if ((this.hudT = (this.hudT || 0) - dt) > 0) return; this.hudT = 0.05; const g = cv.getContext('2d'), s = c.instruments(); g.clearRect(0, 0, cv.width, cv.height);
+    if (c.kind === 'heli') { pfd(g, 0, 0, 640, 420, s); heliSystems(g, 652, 0, 528, 420, s); } else yachtHelm(g, 0, 0, 1100, 480, s);
+  }
+  touchButtons(c, m) {
+    const box = this.box.querySelector('.cb'); box.innerHTML = ''; this.btn = {}; if (!isMobile() || !m.seat.drive) return;
+    const hold = (t, k) => { const b = document.createElement('button'); b.className = 'hbtn'; b.textContent = t; b.onpointerdown = e => { e.preventDefault(); this.btn[k] = true; }; b.onpointerup = b.onpointerleave = b.onpointercancel = () => { this.btn[k] = false; }; box.append(b); }, tap = (t, k) => { const b = document.createElement('button'); b.className = 'hbtn'; b.textContent = t; b.onclick = () => this.key(k); box.append(b); };
+    if (c.kind === 'heli') { hold('▲', 'up'); hold('▼', 'down'); hold('⟲', 'left'); hold('⟳', 'right'); tap('✋', 'KeyH'); tap('👁', 'KeyV'); hold('⛽', 'fuel'); } else { tap('⚓', 'KeyX'); tap('💡', 'KeyL'); tap('🎵', 'KeyM'); tap('📯', 'KeyH'); tap('👁', 'KeyV'); hold('⛽', 'fuel'); }
+  }
+  // hint under the crosshair and the phone button. null = nothing to say (cars may have something)
+  status() {
+    const m = this.mine; if (m) { const c = m.craft, f = c.kind === 'heli' ? 'the helicopter' : 'the yacht'; return { in: true, btn: c.kind === 'heli' ? '🚪 Get out' : '🧍 Stand up', hint: this.fuelling ? 'Refuelling and repairing… ⛽🔧' : this.canFuel && m.seat.drive ? `${isMobile() ? 'Hold ⛽' : 'Hold F'} to refuel and repair ${f}` : '' }; }
+    const t = this.target(); if (!t) return null; const h = t.craft.kind === 'heli', label = t.seat.drive ? (h ? 'fly the helicopter' : 'take the helm') : h ? `sit in the ${t.seat.name}` : `sit (${t.seat.name})`;
+    return { near: true, d: t.d, btn: h ? (t.seat.drive ? '🚁 Fly' : '🚁 Ride') : t.seat.drive ? '🛥️ Steer' : '🪑 Sit', hint: isMobile() ? '' : `Press E to ${label}` };
+  }
+
+  /* ---------- multiplayer ---------- */
+  netState() { const c = this.deck; if (!c || this.mine || !this.player) return { on: null, lp: null, ly: null }; const l = c.toLocal(this.player.body.pos.clone()); return { on: c.id, lp: [+l.x.toFixed(2), +l.y.toFixed(2), +l.z.toFixed(2)], ly: +(this.player.yaw - c.yaw).toFixed(2) }; }
+  poseRemotes(mp, dt = 0.016) {
+    this.mp = mp; if (!mp) return; const seated = new Set();
+    for (const c of this.list) c.seats.forEach((pid, i) => { if (!pid || pid === this.me?.pid) return; const rp = mp.remotes.get(pid); if (!rp?.ch?.model) return; seated.add(pid); rp.s = 0; rp.g = 1; rp.craftPose = true; this.seatCh(rp.ch, c, c.seatDefs[i]); rp.pos.copy(rp.ch.root.position); });
+    for (const rp of mp.remotes.values()) {
+      if (seated.has(rp.pid)) continue; if (rp.craftPose) { rp.craftPose = false; rp.ch.root.scale.setScalar(1); rp.ch.root.rotation.set(0, rp.yaw, 0); }
+      const c = rp.on && this.get(rp.on); if (!c || !rp.lp) { rp.lcur = null; continue; }
+      const want = V(...rp.lp); if (!rp.lcur || rp.lcur.distanceTo(want) > 8) rp.lcur = want; else rp.lcur.lerp(want, 1 - Math.exp(-dt * 12)); c.local(rp.lcur, rp.pos); rp.lyc = rp.lyc == null ? rp.ly || 0 : rp.lyc + Math.atan2(Math.sin((rp.ly || 0) - rp.lyc), Math.cos((rp.ly || 0) - rp.lyc)) * (1 - Math.exp(-dt * 12)); rp.yaw = c.yaw + rp.lyc; rp.ch.root.position.copy(rp.pos); rp.ch.root.rotation.set(0, rp.yaw, 0);
+    }
+  }
+  snapshot() { return this.list.map(c => [c.id, c.pack(), c.seats.map(s => s || 0)]); }            // for streams
+  applySnapshot(list) { for (const [id, v, seats] of list || []) { const c = this.get(id); if (!c) continue; c.simByMe = false; c.unpack(v); c.seats = seats.map(s => s || null); } }
+}
+
+// database: vehicles/<server>/<id> = { t, d: {...pack}, s0, s1, … (who sits where), h (horn) }
+export class CraftNet {
+  constructor(room, me, fb) { Object.assign(this, { room, me, fb }); this.last = new Map(); this.unsubs = []; }
+  path(c, k = '') { return this.fb.r(`vehicles/${this.room}/${c.id}${k}`); }
+  start(cm) {
+    this.cm = cm; for (const c of cm.list) this.unsubs.push(this.fb.onValue(this.path(c), s => {
+      const v = s.val(); if (!v) return; c.seatDefs.forEach((_, i) => { const now = v['s' + i] || null; if (c.seats[i] === this.me.pid && now !== this.me.pid && cm.mine?.craft === c && cm.mine.i === i) return; c.seats[i] = now; });
+      if (v.h && v.h !== c.hornAt) { if (c.hornAt !== undefined && v.hb !== this.me.pid) cm.horn(c); } c.hornAt = v.h || 0;
+      const pilot = c.seats.find((p, i) => p && c.seatDefs[i].drive); if (pilot && pilot !== this.me.pid) c.simByMe = false; if (!v.d) return;
+      if (v.rv != null && v.rv !== c.rv && v.by !== this.me.pid && c.rv !== undefined) c.simByMe = false; c.rv = v.rv ?? c.rv; if (!cm.owns(c)) { c.unpack(v.d); if (!c.net0) { c.net0 = true; c.net && (c.kind === 'heli' ? (c.pos.copy(c.net.p), c.q.copy(c.net.q)) : (c.pos.x = c.net.x, c.pos.z = c.net.z, c.yawA = c.net.y)); } }
+    }, () => {}));
+  }
+  async claim(c, i) {
+    const { update, runTransaction, onDisconnect } = this.fb, me = this.me.pid; await update(this.path(c), { t: Date.now() }).catch(() => {});
+    const res = await runTransaction(this.path(c, '/s' + i), v => (v && v !== me ? undefined : me)).catch(() => null); if (!res?.committed) return false; onDisconnect(this.path(c, '/s' + i)).remove(); return true;
+  }
+  release(c, i) { this.fb.update(this.path(c), { ['s' + i]: null, t: Date.now() }).catch(() => {}); }
+  send(c, force = false) { const now = performance.now(), idle = c.kind === 'heli' ? c.settled && c.rpm < 0.02 : c.anchor && Math.abs(c.u) < 0.05; if (!force && now - (this.last.get(c.id) || 0) < (idle ? 2000 : 100)) return; this.last.set(c.id, now); this.fb.update(this.path(c), { d: c.pack(), rv: c.rv || 0, by: this.me.pid, t: Date.now() }).catch(() => {}); }
+  horn(c) { this.fb.update(this.path(c), { h: Date.now(), hb: this.me.pid, t: Date.now() }).catch(() => {}); }
+  stop() { this.unsubs.forEach(u => u()); }
+}

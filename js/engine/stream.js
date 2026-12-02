@@ -16,6 +16,7 @@ const pose = m => JSON.stringify([round(m.position.toArray()), round([m.rotation
 
 export function streamBlocked(src, meta) {
   if (src.test) return 'You can’t stream a Studio test.';
+  if (src.house) return 'You can’t stream from a house.';
   if (src.room && src.room.public === false) return 'You can’t stream from a private room.';
   if (meta?.private) return 'You can’t stream from a private server.';
   return null;
@@ -54,8 +55,8 @@ export class StreamCaster {
   sample() {
     const { world, player, mp, tools } = this.g, cam = world.camera;
     const o = {};
-    for (const rp of mp?.remotes.values() || []) o[rp.pid] = { p: round(rp.target.toArray()), y: +rp.tyaw.toFixed(2), s: rp.s || 0, g: rp.g, w: rp.w, e: rp.wantEmote || 0, tk: rp.tk || undefined, tc: rp.tc, tl: rp.tl ? 1 : undefined, ts: rp.ts, pt: rp.pt || undefined, pk: rp.pk };
-    o[this.id] = { ...player.netState(), ...(tools?.netState() || {}), ...(this.g.pet?.() || {}) };
+    for (const rp of mp?.remotes.values() || []) o[rp.pid] = { p: round(rp.target.toArray()), y: +rp.tyaw.toFixed(2), s: rp.s || 0, g: rp.g, w: rp.w, e: rp.wantEmote || 0, tk: rp.tk || undefined, tc: rp.tc, tl: rp.tl ? 1 : undefined, ts: rp.ts, pt: rp.pt || undefined, pk: rp.pk, on: rp.on || undefined, lp: rp.lp || undefined, ly: rp.ly || undefined };
+    o[this.id] = { ...player.netState(), ...(tools?.netState() || {}), ...(this.g.pet?.() || {}), ...(this.g.crafts?.netState() || {}) };
     this.samples.push({ t: Date.now() - this.chunkAt, c: [...round(cam.position.toArray()), ...round(cam.quaternion.toArray(), 4)], f: Math.round(cam.fov), o });
   }
   flush() {
@@ -69,12 +70,12 @@ export class StreamCaster {
       if (e.data.locked || n > 300 || e.data.joint) continue;       // joints move on the viewer's side too
       const m = e.mesh, now = pose(m), base = this.base.get(e.data.id);
       if (base == null) { moved[e.data.id] = { spawn: { ...e.data, ...{ pos: JSON.parse(now)[0], rot: JSON.parse(now)[1] } } }; n++; }
-      else if (!m.visible && !e.data.car) { moved[e.data.id] = 0; n++; }
+      else if (!m.visible && !e.data.car && !e.data.heli && !e.data.yacht) { moved[e.data.id] = 0; n++; }
       else if (now !== base) { moved[e.data.id] = JSON.parse(now); n++; }
     }
     const gone = [...this.base.keys()].filter(id => !world.parts.has(id)).slice(0, 200);
     const carList = cars ? [...cars.cars.values()].map(c => [c.id, ...round(c.pos.toArray()), +c.yaw.toFixed(2), +c.pitch.toFixed(2), +c.roll.toFixed(2), c.seats.driver || 0, c.seats.passenger || 0]) : [];
-    const chunk = JSON.stringify({ at: this.chunkAt, s: this.samples, who, moved, gone, cars: carList, chat: this.chat.slice(-10) });
+    const chunk = JSON.stringify({ at: this.chunkAt, s: this.samples, who, moved, gone, cars: carList, crafts: this.g.crafts?.snapshot(), chat: this.chat.slice(-10) });
     this.samples = []; this.chat = []; this.chunkAt = Date.now();
     if (chunk.length > 90000) return;                         // never write a huge second (skip it)
     update(r(`streamFrames/${this.id}`), { c: chunk, p: this.prev, n: ++this.seq }).catch(e => console.warn('[Playerr] stream', e));
@@ -93,8 +94,8 @@ export const watchLink = id => '/play.html?watch=' + encodeURIComponent(id);
 /* ---------------- the viewer ---------------- */
 // Plays the stream into a world: camera, players (through a Multiplayer instance that's never joined), parts, cars
 export class StreamViewer {
-  constructor({ id, world, mp, cars, onChat, onEnd, onViewers, me }) {
-    Object.assign(this, { id, world, mp, cars, onChat, onEnd, onViewers, me });
+  constructor({ id, world, mp, cars, crafts, onChat, onEnd, onViewers, me }) {
+    Object.assign(this, { id, world, mp, cars, crafts, onChat, onEnd, onViewers, me });
     this.buf = []; this.seen = new Set(); this.playT = null; this.delay = 1300;
     this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion();
   }
@@ -135,6 +136,7 @@ export class StreamViewer {
       e.mesh.visible = true; e.mesh.position.fromArray(m[0]); e.mesh.rotation.set(...m[1].map(THREE.MathUtils.degToRad));
     }
     for (const id of ch.gone || []) if (W.parts.has(id)) W.removePart(id);
+    this.crafts?.applySnapshot(ch.crafts);
     for (const [id, x, y, z, yaw, pitch, roll, d, ps] of ch.cars || []) {
       const c = this.cars?.cars.get(id); if (!c) continue;
       c.target = { pos: new THREE.Vector3(x, y, z), yaw, pitch, roll };
@@ -171,6 +173,7 @@ export class StreamViewer {
       c.updateVisual(dt, 0);
     }
     this.cars?.poseRemotes(this.mp);
+    if (this.crafts) { for (const c of this.crafts.list) c.follow(dt); this.crafts.fx.update(dt); this.crafts.poseRemotes(this.mp, dt); }
     return true;
   }
 }

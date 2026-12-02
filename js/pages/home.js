@@ -38,6 +38,7 @@ async function main() {
       <a href="/studio.html" title="Create"><span>🛠️</span><em>Create</em></a>
       <a href="/friends.html" title="Friends"><span>👥</span><em>Friends</em><b class="badge hide" id="railReq"></b></a>
       <a href="/private.html" title="Private Rooms"><span>🔒</span><em>Private</em></a>
+      <a href="/play.html?house=me" title="My house"><span>🏡</span><em>House</em></a>
       <a href="/shop.html" title="Avatar Shop"><span>🪙</span><em id="railCoins">Shop</em></a>
       <a href="#party" id="railParty" title="Party"><span>🎉</span><em>Party</em><b class="badge hide" id="railPartyN"></b></a>
       <a href="/profile.html?u=${encodeURIComponent(ME?.pid || '')}" title="Profile"><span class="pfp" style="background:${avatarColor(ME?.pid)}">${esc(initials(name))}</span><em>Profile</em></a>

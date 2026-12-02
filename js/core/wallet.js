@@ -39,6 +39,7 @@ export function watchWallet(cb) {
   }
   return () => subs.delete(cb);
 }
+export const walletNow = () => wallet;
 export const balance = () => wallet?.bal ?? 0;
 const createWallet = () => update(r(''), { [`wallet/${ME.pid}/bal`]: START }).catch(e => console.warn('[Playerr] wallet', e.message));
 

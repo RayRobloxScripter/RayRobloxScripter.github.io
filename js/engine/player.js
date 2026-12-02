@@ -33,7 +33,7 @@ export class Player {
     const b = this.body, inp = this.input, phys = this.world.physics;
     if (this.dead) { this.character.animate(dt, 0, true); return; }
     // carry the player along with moving platforms
-    if (b.grounded && b.ground && b.ground === this.lastGround) {
+    if (b.grounded && b.ground && b.ground === this.lastGround && !b.ground.part.craft) {     // (yachts carry you themselves: see crafts.js)
       const now = b.ground.center;
       b.pos.add(new THREE.Vector3().subVectors(now, this.lastGroundPos));
     }

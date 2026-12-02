@@ -72,7 +72,7 @@ class Applier {
     if (o.color) p.color = color(o.color, base?.color || '#a3a2a5');
     if (o.material && MATERIALS[o.material]) p.material = o.material;
     for (const k of ['transparency', 'reflectance']) if (o[k] != null) p[k] = num(o[k], 0, 0, 1);
-    for (const k of ['anchored', 'collide', 'kill', 'shadow', 'car']) if (o[k] != null) p[k] = !!o[k];
+    for (const k of ['anchored', 'collide', 'kill', 'shadow', 'car', 'heli', 'pad', 'yacht']) if (o[k] != null) p[k] = !!o[k];
     if (o.light === null || o.light === false) p.light = null;
     else if (o.light && typeof o.light === 'object') p.light = { color: color(o.light.color, '#ffd9a0'), intensity: num(o.light.intensity, 30, 0, 200), range: num(o.light.range, 20, 1, 120) };
     if (o.joint !== undefined) p.joint = cleanJoint(o.joint);     // motor / hinge / rope / spring (engine/joints.js)
@@ -91,6 +91,7 @@ class Applier {
         const shape = SHAPES.includes(o.shape) ? o.shape : 'box';
         const p = { ...defaults(shape), ...this.props(o, null) };
         if (o.car) Object.assign(p, { shape: 'box', car: true, size: o.size ? p.size : [2.3, 1.1, 4.6], material: p.material === 'plastic' ? 'smooth' : p.material });
+        if (o.heli) Object.assign(p, { shape: 'box', size: [2.4, 3.2, 10] }); if (o.yacht) Object.assign(p, { shape: 'box', size: [8.8, 9, 44] }); if (o.pad) Object.assign(p, { size: o.size ? p.size : [11, 0.3, 11], material: 'concrete' });
         p.name = name(o.name, p.name);
         if (o.onGround) p.pos[1] = this.ground(p.pos[0], p.pos[2]) + p.size[1] / 2;
         const fid = this.folderFor(o.model);

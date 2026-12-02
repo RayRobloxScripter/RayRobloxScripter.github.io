@@ -37,6 +37,8 @@ SKIN_PRICES = {"gold_vanguard": 500, "shadow_ninja": 300, "angel": 750, "royal_r
                "lava_goblin": 400, "frost_bot": 350, "chrome_bot": 450, "astronaut": 650, "neon_jester": 300,
                # paid emotes (js/engine/character.js EMOTES with a price) are bought the same way
                "emote_cheer": 150, "emote_salute": 100, "emote_shrug": 100, "emote_flex": 200, "emote_dab": 250,
+               # things for your house (js/core/home-catalog.js)
+               "home_sofa_03": 150, "home_modern_arm_chair_01": 80, "home_mid_century_lounge_chair": 120, "home_modern_coffee_table_02": 60, "home_modern_wooden_cabinet": 120, "home_steel_frame_shelves_03": 90, "home_tvflat": 200, "home_gothicbed_01": 200, "home_vintage_day_bed": 80, "home_drawer_cabinet": 100, "home_wardrobe": 60, "home_ornate_mirror_01": 40, "home_island": 100, "home_round_wooden_table_01": 60, "home_woodenchair_01": 50, "home_bar_chair_round_01": 40, "home_chandelier_03": 250, "home_ceiling_fan": 60, "home_industrial_pipe_lamp": 30, "home_brass_vase_02": 30, "home_marble_bust_01": 120, "home_horse_statue_01": 40, "home_concrete_cat_statue": 30, "home_fancy_picture_frame_02": 60, "home_mantel_clock_01": 40, "home_vintage_grandfather_clock_01": 150, "home_fireplace": 180, "home_classic_laptop": 50, "home_gaming_console": 80, "home_boombox": 40, "home_dartboard": 20, "home_piano": 400, "home_pooltable": 300, "home_stone_fire_pit": 60, "home_hottub": 350,
                "pet_caterpillar": 100, "pet_pig": 150, "pet_cow": 150, "pet_hog": 200, "pet_beaver": 200, "pet_crab": 200, "pet_dog": 250, "pet_cat": 250, "pet_bee": 250, "pet_fox": 300, "pet_penguin": 300, "pet_koala": 300, "pet_deer": 300, "pet_fish": 300, "pet_monkey": 350, "pet_parrot": 350, "pet_panda": 400, "pet_giraffe": 400, "pet_elephant": 450, "pet_polar": 450, "pet_lion": 500, "pet_tiger": 500}
 def N(k): return f"newData.child('{k}').val()"
 def D(k): return f"data.child('{k}').val()"
@@ -87,7 +89,17 @@ W_GIFT_IN = (f"(data.exists() && {N('gift/at')} === now && {GF} != null && {GF} 
              f" && {RN}.child('wallet/' + {GF} + '/last/kind').val() === 'gift' && {RN}.child('wallet/' + {GF} + '/last/at').val() === now"
              f" && {RN}.child('wallet/' + {GF} + '/last/to').val() === $pid && {RN}.child('wallet/' + {GF} + '/last/price').val() === {N('gift/price')}"
              f" && {N('bal')} === {D('bal')} + {N('gift/price')} && {SAME_TIMES} && {SAME_LAST} && {SAME_SALE} && {SAME_CLAW})")
-WALLET_WRITE = " || ".join([W_CREATE, W_EARN, W_DAILY, W_SHOP, W_BUY, W_CREDIT, W_CREDIT_NEW, W_REFUND, W_CLAW, W_GIFT, W_GIFT_IN])
+# daily tasks (js/core/daily.js): wallet/tk = { day, id, at, sum, done }. e_ = 40, m_ = 60, h_ = 100 coins; each once a day, 500 a day at most,
+# and only for someone Playerr has paid for playing in the last 20 minutes. No other change may touch tk.
+DAY = "((now - now % 86400000) / 86400000)"
+SAMEDAY = f"{D('tk/day')} === {DAY}"
+TPAY = f"({N('tk/id')}.beginsWith('e_') ? 40 : {N('tk/id')}.beginsWith('m_') ? 60 : 100)"
+TDONE = f"'tk/done/' + {N('tk/id')}"
+W_TASK = (f"({OWN('$pid')} && data.exists() && {N('tk/at')} === now && {N('tk/day')} === {DAY} && {N('tk/id')}.matches(/^[emh]_[a-z]{{2,12}}$/) && {N('bal')} === {D('bal')} + {TPAY}"
+          f" && {N('tk/sum')} === ({SAMEDAY} ? {D('tk/sum')} : 0) + {TPAY} && {N('tk/sum')} <= 500 && newData.child({TDONE}).val() === true && (!({SAMEDAY}) || !data.child({TDONE}).exists())"
+          f" && (!data.child('tk/at').exists() || {D('tk/at')} < now - 18000) && data.child('earnAt').exists() && {D('earnAt')} > now - 1200000 && {SAME_TIMES} && {SAME_LAST} && {SAME_SALE} && {SAME_CLAW})")
+SAME_TK = f"{N('tk/at')} === {D('tk/at')} && {N('tk/sum')} === {D('tk/sum')} && {N('tk/day')} === {D('tk/day')}"
+WALLET_WRITE = f"({SAME_TK} && (" + " || ".join([W_CREATE, W_EARN, W_DAILY, W_SHOP, W_BUY, W_CREDIT, W_CREDIT_NEW, W_REFUND, W_CLAW, W_GIFT, W_GIFT_IN]) + f")) || {W_TASK}"
 RN3 = "newData.parent().parent().parent()"               # the whole database after the write (from x/$pid/$item)
 def SKIN_RULE(item, price): return {".write": f"{OWN('$pid')} && !data.exists() && newData.val() === true && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'shop' && {RN3}.child('wallet/' + $pid + '/last/item').val() === '{item}' && {RN3}.child('wallet/' + $pid + '/last/price').val() === {price} && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"}
 OWNED_NEW = (f"!data.exists() && {N('at')} === now && {RN3}.child('wallet/' + $pid + '/last/kind').val() === 'buy' && {RN3}.child('wallet/' + $pid + '/last/at').val() === now"
@@ -201,6 +213,14 @@ rules = {
         ".write": f"{LINKED} && ((!data.exists() && newData.exists() && {OWN('$from')} && $from !== $to && root.child('profiles/' + $to + '/prefs/friendReqs').val() !== 'nobody' && !root.child('friends/' + $to + '/' + $from).exists()) || (!newData.exists() && ({OWN('$to')} || {OWN('$from')})))"}}},
     # shared cars: anyone signed in can drive / ride (seats are claimed with a transaction in the game)
     "vehicles": {"$rid": {".read": SIGNED, "$car": {".write": LINKED, ".validate": "newData.hasChildren(['t'])"}}},
+    # houses (js/pages/play.js ?house=): the owner writes it; others may look at it depending on who it's open to
+    "houses": {"$pid": {
+      ".read": f"{OWN('$pid')} || (auth != null && (data.child('access').val() === 'public' || (data.child('access').val() !== 'private' && root.child('friends/' + $pid + '/' + root.child('pidOf/' + auth.uid).val()).exists())))",
+      ".write": OWN("$pid"),
+      "d": {".validate": "newData.isString() && newData.val().length < 120000"}, "access": {".validate": "newData.isString() && newData.val().matches(/^(public|friends|private)$/)"},
+      "n": {".validate": "newData.isString() && newData.val().length <= 20"}, "name": {".validate": "newData.isString() && newData.val().length <= 40"}, "t": {".validate": "newData.isNumber()"}, "$other": {".validate": False}}},
+    # which player a browser is playing as (only its own, and only one it owns): lets the rules check friends
+    "pidOf": {"$uid": {".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid && (!newData.exists() || " + OWN("newData.val()") + ")", ".validate": "newData.isString()"}},
     # saved data for room scripts (game.data): each player's own values per game, and leaderboards
     "gameData": {"$game": {"$pid": {".read": OWN("$pid"), ".write": OWN("$pid"),
       "$k": {".validate": "newData.isString() && newData.val().length < 4000 && $k.matches(/^[A-Za-z0-9_-]{1,40}$/)"}}}},
@@ -215,6 +235,7 @@ rules = {
       ".validate": "newData.child('until').isNumber() && newData.child('reason').isString() && newData.child('reason').val().length <= 200"}},
     # coins: every change must be one of the allowed kinds (start, playing, daily, shop, pass purchase, creator's 90%, refund)
     "wallet": {"$pid": {".read": OWN("$pid"), ".write": WALLET_WRITE, ".validate": "newData.child('bal').isNumber()",
+      "tk": {"done": {"$t": {".validate": "newData.val() === true && $t.matches(/^[emh]_[a-z]{2,12}$/)"}}, "day": {".validate": "newData.isNumber()"}, "sum": {".validate": "newData.isNumber()"}, "at": {".validate": "newData.isNumber()"}, "id": {".validate": "newData.isString()"}, "$other": {".validate": False}},
       "last": {".validate": "newData.child('kind').isString() && newData.child('price').isNumber() && newData.child('price').val() > 0"}}},
     "ownedAvatars": {"$pid": dict({".read": SIGNED, "$other": {".validate": False}}, **{k: SKIN_RULE(k, v) for k, v in SKIN_PRICES.items()})},
     "owned": {"$pid": {".read": OWN("$pid"), "$k": {".write": OWN("$pid") + " && ((" + OWNED_NEW + ") || (" + OWNED_REFUND + "))"}}},

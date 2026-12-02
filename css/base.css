@@ -185,3 +185,8 @@ html.studio .party-fab, html.studio .party-panel { display: none; }
 .sg-by { display: block; font-size: .75rem; color: var(--dim); } .sg-go { color: var(--dim); font-size: .85rem; }
 .sg-none { padding: .5rem .7rem; font-size: .82rem; color: var(--dim); animation: sgSlide .25s ease-out; }
 .grow { flex: 1; min-width: 0; }
+
+/* daily tasks (menu pages and the game) */
+.daily { display: grid; gap: .5rem; } .daily-top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; } .daily-top b { font-size: 1.15rem; }
+.daily-bar { height: 9px; border-radius: 9px; background: rgba(127,140,160,.22); overflow: hidden; } .daily-bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, #ffc83d, #ff9f1c); transition: width .5s; } .daily-bar.sm { height: 5px; margin-top: .35rem; } .daily-bar.sm i { background: linear-gradient(90deg, var(--acc), var(--acc2)); }
+.daily-row { display: flex; align-items: center; gap: .8rem; padding: .6rem .75rem; border-radius: 14px; background: rgba(127,140,160,.09); } .daily-row .grow { flex: 1; min-width: 0; } .daily-row .di { font-size: 1.3rem; } .daily-row .dt { font-weight: 600; font-size: .92rem; } .daily-row .dp { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-size: .88rem; } .daily-row.done .daily-bar.sm i { background: var(--good); } .good { color: var(--good); }

@@ -11,6 +11,7 @@ import { EMOTES, emoteItem } from '../engine/character.js';
 import { PETS, petItem, petPreview } from '../engine/pets.js';
 import { watchWallet, balance, fmtCoins, dailyReady, dailyIn, claimDaily, buyAvatar, ownedAvatars, ownedPasses, refundReason, refund, REFUND_MIN } from '../core/wallet.js';
 import { confirmPurchase } from '../core/purchase.js';
+import { dailyList } from '../core/daily.js';
 import { pageDone, pageFail } from '../core/page-loader.js';
 
 const page = $('#page');
@@ -22,9 +23,10 @@ async function main() {
   if (S.get('avatarSkin')) selected = S.get('avatarSkin');
   page.innerHTML = `
     <div class="shop-top">
-      <div><h1>Avatar Shop</h1><p class="dim">Spend coins on special avatars. Earn coins by playing: Playerr gives you 🪙 5 for every 2 minutes in a game, plus a daily bonus.</p></div>
+      <div><h1>Avatar Shop</h1><p class="dim">Spend coins on special avatars. Earn coins by playing: Playerr gives you 🪙 5 for every 2 minutes in a game, plus a daily bonus and daily tasks.</p></div>
       <div class="shop-wallet"><div class="coins-big">🪙 <b id="bal">…</b></div><button class="btn primary" id="daily">Daily bonus</button></div>
     </div>
+    <section class="section" id="dailyTasks"><div class="section-head"><h2>Daily tasks</h2><span class="dim small">Up to 🪙 500 a day. They count while you play and pay out by themselves.</span></div><div id="dailyBox"></div></section>
     <div class="shop-main">
       <div class="shop-stage"><div class="shop-preview" id="pv"></div><div class="shop-pinfo" id="pinfo"></div></div>
       <div class="shop-grid" id="grid"></div>
@@ -40,6 +42,7 @@ async function main() {
     d.textContent = ready ? '🎁 Claim 🪙 50 daily bonus' : `🎁 Next bonus in ${Math.ceil(dailyIn() / 3600e3)}h`;
     paintInfo();
   };
+  $('#dailyBox').append(dailyList());
   watchWallet(paintWallet);
   $('#daily').onclick = async () => { try { await claimDaily(); toast('You got 🪙 50!', { kind: 'good' }); } catch (e) { toast(e.message, { kind: 'bad' }); } };
   owned = OFFLINE ? {} : await ownedAvatars();

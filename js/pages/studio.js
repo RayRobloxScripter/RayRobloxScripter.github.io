@@ -111,7 +111,7 @@ async function openEditor() {
       <button class="tool" data-mode="rotate"><span>⟳</span>Rotate</button>
       <button class="tool" data-mode="scale"><span>⤢</span>Scale</button>
       <div class="sep"></div>
-      ${[['box', '▭', 'Part'], ['sphere', '●', 'Sphere'], ['cylinder', '⬭', 'Cylinder'], ['wedge', '◺', 'Wedge'], ['cone', '▲', 'Cone'], ['torus', '◎', 'Ring'], ['spawn', '⊕', 'Spawn'], ['light', '💡', 'Light'], ['car', '🚗', 'Car']].map(([s, i, l]) => `<button class="tool" data-ins="${s}"><span>${i}</span>${l}</button>`).join('')}
+      ${[['box', '▭', 'Part'], ['sphere', '●', 'Sphere'], ['cylinder', '⬭', 'Cylinder'], ['wedge', '◺', 'Wedge'], ['cone', '▲', 'Cone'], ['torus', '◎', 'Ring'], ['spawn', '⊕', 'Spawn'], ['light', '💡', 'Light'], ['car', '🚗', 'Car'], ['heli', '🚁', 'Helicopter'], ['pad', '🛬', 'Helipad'], ['yacht', '🛥️', 'Yacht']].map(([s, i, l]) => `<button class="tool" data-ins="${s}"><span>${i}</span>${l}</button>`).join('')}
       <button class="tool" id="tMore" title="Trees, houses, fences, coins and more"><span>＋</span>More</button>
       <button class="tool" id="tTerrain" title="Sculpt and paint the ground"><span>⛰</span>Terrain</button>
       <button class="tool" id="tImport" title="Import a world (.json or .js world file)"><span>📥</span>Import</button><button class="tool" id="tExport" title="Download this world as a file"><span>📤</span>Export</button>
@@ -192,6 +192,10 @@ async function openEditor() {
   app.querySelectorAll('[data-ins]').forEach(b => b.onclick = () => {
     // a Car is a car-sized block in Studio (its front faces +Z); in the game it becomes a real drivable car in its colour
     if (b.dataset.ins === 'car') ed.insert('box', { name: 'Car', car: true, size: [2.3, 1.1, 4.6], color: '#c8102e', material: 'smooth' });
+    // same idea: blocks that become a real helicopter, helipad (refuels and repairs) and yacht (needs water: it floats at sea level)
+    else if (b.dataset.ins === 'heli') ed.insert('box', { name: 'Helicopter', heli: true, size: [2.4, 3.2, 10], color: '#c8102e', material: 'smooth' });
+    else if (b.dataset.ins === 'pad') ed.insert('box', { name: 'HeliPad', pad: true, size: [11, 0.3, 11], color: '#474c50', material: 'concrete' });
+    else if (b.dataset.ins === 'yacht') { if (!ed.world.water) toast('Yachts need water. Pick a world with the sea (World → Island or Ocean).'); else ed.insert('box', { name: 'Yacht', yacht: true, size: [8.8, 9, 44], color: '#12253f', material: 'smooth' }); }
     else ed.insert(b.dataset.ins);
     setMode('translate');
   });

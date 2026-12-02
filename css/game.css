@@ -137,3 +137,27 @@ html.is-mobile .spec-bar { bottom: calc(210px + env(safe-area-inset-bottom)); }
 
 /* lightning flash (weather events from room scripts) */
 .wx-flash { position: fixed; inset: 0; background: #eef3ff; opacity: 0; pointer-events: none; z-index: 19; mix-blend-mode: screen; }
+
+/* helicopter and yacht instruments */
+.craft-hud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(470px, 42vw); pointer-events: none; z-index: 2; }
+.craft-hud canvas { display: block; width: 100%; border-radius: 14px; background: #05080c; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 18px 50px rgba(0,0,0,.5), inset 0 0 0 4px #14181d; padding: 6px; }
+.craft-hud .ck { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 7px -60px 0; font-size: .74rem; font-weight: 600; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.9); }
+.craft-hud kbd { display: inline-block; min-width: 1.5em; text-align: center; margin-right: .35em; padding: .08em .4em; border-radius: 6px; background: rgba(10,12,18,.75); border: 1px solid rgba(255,255,255,.28); font: 700 .68rem ui-monospace, monospace; }
+.craft-hud .cb { display: none; }
+html.in-craft .car-hint { bottom: auto; top: 88px; } html.in-craft .hotbar, html.in-craft .health { display: none; }
+html.is-mobile .craft-hud { bottom: auto; top: 58px; width: min(420px, 74vw); } html.is-mobile .craft-hud .cb { display: grid; grid-template-columns: repeat(3, 52px); gap: 8px; pointer-events: auto; position: fixed; right: 18px; bottom: 128px; transform: none; }
+html.is-mobile .craft-hud .cb .hbtn { width: 52px; height: 52px; font-size: 1.2rem; touch-action: none; } html.is-mobile.in-craft .car-hint { top: auto; bottom: 320px; }
+html.is-mobile.in-craft .car-btns { bottom: 300px; }
+
+/* decorating your house */
+.deco { position: absolute; right: 14px; top: 64px; bottom: 14px; width: min(330px, 88vw); display: flex; flex-direction: column; gap: .6rem; padding: .9rem; border-radius: 20px; background: rgba(14,17,24,.9); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(16px); pointer-events: auto; z-index: 6; }
+.deco-head { display: flex; align-items: center; gap: .6rem; } .deco-head .grow { flex: 1; } .deco-cats { display: flex; gap: 4px; } .deco-cats button { flex: 1; padding: .42rem 0; border: 0; border-radius: 11px; background: none; font-size: 1.05rem; cursor: pointer; } .deco-cats button:hover { background: rgba(255,255,255,.07); } .deco-cats button.on { background: rgba(255,255,255,.16); }
+.deco-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; align-content: start; scrollbar-width: thin; } .deco-grid.paint { grid-template-columns: repeat(3, 1fr); } .deco-grid h4 { grid-column: 1 / -1; margin: .3rem 0 0; font-size: .8rem; color: var(--dim); }
+.deco-item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: .5rem; border-radius: 14px; border: 1px solid rgba(255,255,255,.09); background: rgba(255,255,255,.045); color: #fff; font: inherit; font-size: .78rem; cursor: pointer; text-align: center; } .deco-item:hover { background: rgba(255,255,255,.1); } .deco-item.on { border-color: var(--acc); background: rgba(79,140,255,.2); }
+.deco-item i { display: grid; place-items: center; width: 100%; height: 84px; } .deco-item img { max-width: 100%; height: 84px; object-fit: contain; filter: drop-shadow(0 5px 8px rgba(0,0,0,.5)); } .deco-item u { text-decoration: none; font-size: 2.4rem; } .deco-item.sw i { height: 46px; border-radius: 9px; } .deco-item span { font-weight: 650; line-height: 1.2; } .deco-item em { font-style: normal; color: #7ee2a8; font-size: .72rem; } .deco-item em.pay { color: #ffd257; font-weight: 700; }
+.deco-sel { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; padding: .55rem .8rem; border-radius: 16px; background: rgba(14,17,24,.92); border: 1px solid rgba(255,255,255,.16); pointer-events: auto; z-index: 6; max-width: 92vw; } .deco-sel b { margin-right: .4rem; font-size: .85rem; }
+.deco-sel button { padding: .4rem .7rem; border-radius: 10px; border: 0; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: .8rem; font-weight: 650; cursor: pointer; } .deco-sel button:hover { background: rgba(255,255,255,.2); } .deco-sel .bad { color: #ff8b95; } .deco-sel .dot { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); }
+html.decorating .board, html.decorating .hotbar, html.decorating .health, html.decorating .car-btns { display: none; } html.decorating #view { cursor: crosshair; } html.is-mobile .deco { top: auto; left: 10px; right: 10px; width: auto; bottom: 10px; height: 42vh; } html.is-mobile .deco-sel { bottom: calc(42vh + 20px); } html.is-mobile.decorating .deco-grid { grid-template-columns: repeat(3, 1fr); } html.is-mobile.decorating .jump-btn { display: none; } html.is-mobile.decorating .stick { bottom: calc(42vh + 30px) !important; }
+.sleep-fade { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity .9s; z-index: 50; pointer-events: none; } .sleep-fade.in { opacity: 1; }
+.access-row { display: flex; gap: .7rem; align-items: flex-start; padding: .6rem 0; cursor: pointer; }
+html.is-mobile .craft-hud { left: 0; right: 0; margin: 0 auto; transform: none; } html.is-mobile.in-craft .board { display: none; }

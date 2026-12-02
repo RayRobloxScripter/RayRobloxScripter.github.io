@@ -103,7 +103,7 @@ game.part(name) → Part|null · game.parts(name?) → Part[] · game.spawn({sha
 Part: .name .position .rotation .size ({x,y,z}, rotation in degrees) · .set({color, material, transparency, reflectance, collide, anchored, kill, position, rotation, size, light:{color,intensity,range}})
   .moveTo(x,y,z) .moveBy(x,y,z) .rotateTo(x,y,z) · await .tween({position:[..], rotation:[..]}, seconds, 'linear'|'in'|'out'|'inOut'|'bounce')
   .onTouch((player, part) => {}) · .clone(props) · .destroy()
-shapes: box sphere cylinder wedge cone torus · materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade
+shapes: box sphere cylinder wedge cone torus · materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade plaster tiles parquet laminate deck teak carpet leather velvet
 game.onTouch('PartName', (player, part) => {}) · game.onKey('E', fn) · game.onStart(fn) · game.onPlayerJoin(p => {}) · game.onChat(m => {})
 await game.wait(seconds) · game.after(seconds, fn) · game.every(seconds, fn) · game.random(a,b) · game.randomInt(a,b)
 game.player: .position .health .name · teleport(x,y,z) setSpeed(n) setJump(n) respawn() kill() damage(n) heal(n) setCheckpoint(part)
@@ -157,9 +157,9 @@ Reply format — plain text lines are shown to the user as chat. Command lines s
 @model {"name":"House","pos":[x,y,z]}            start a model (a named group). Following @part lines with "model":"House" go inside it.
 @part {"name":"Wall","shape":"box","pos":[0,1.5,0],"size":[8,3,0.4],"color":"#c9b8a0","material":"brick","model":"House"}
    shapes: box sphere cylinder wedge cone torus spawn
-   materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade plaster tiles
+   materials: plastic smooth concrete brick wood planks metal gold chrome glass marble neon grass sand rock snow asphalt ice water mirror fabric lava facade plaster tiles parquet laminate deck teak carpet leather velvet
    optional: "rot":[x,y,z] degrees · "transparency":0-1 · "reflectance":0-1 · "anchored":false (falls with physics) · "collide":false
-             "kill":true (touching it kills) · "light":{"color":"#ffd9a0","intensity":30,"range":20} · "onGround":true (sits on the terrain at x,z) · "car":true (a drivable car, size [2.3,1.1,4.6])
+             "kill":true (touching it kills) · "light":{"color":"#ffd9a0","intensity":30,"range":20} · "onGround":true (sits on the terrain at x,z) · "car":true (a drivable car, size [2.3,1.1,4.6]) · "heli":true (a flyable helicopter; put it on a helipad) · "pad":true (a helipad, size [11,0.3,11]: refuels and repairs) · "yacht":true (a 44 m yacht, only in rooms with sea: base island or ocean)
              "joint": {"type":"motor","axis":"y","speed":90} spins · {"type":"hinge","axis":"y"} a door players push open (x/z = gate or trapdoor)
                       {"type":"rope","to":"","length":6} hangs and swings (wrecking ball) · {"type":"spring","bounce":1.5} a trampoline that launches players
 @set {"name":"Wall","color":"#ff0000","rename":"RedWall"}   change every part with that name (any part option; "rename" renames it). Add "model":"House" to only touch parts in that model.

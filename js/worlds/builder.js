@@ -111,6 +111,10 @@ export class Builder {
       b.box('RampStripe', [w / 2 - 0.25, h + 0.02, l / 2 - 0.3], [0.5, 0.05, 0.6], '#111111', 'smooth', { collide: false });
     });
   }
+  // flyable / sailable ones (engine/crafts.js), and a helipad to land on (refuels and repairs)
+  helicopter(id, x, y, z, yaw = 0, color = '#c8102e') { (this.crafts ||= []).push({ kind: 'heli', id, pos: [x, y, z], yaw, color }); }
+  yacht(id, x, z, yaw = 0, name = 'SEA BREEZE', color = '#12253f') { (this.crafts ||= []).push({ kind: 'yacht', id, pos: [x, 0, z], yaw, name, color }); }
+  helipad(x, y, z, size = 11) { this.box('HeliPad', [x, y, z], [size, 0.3, size], '#474c50', 'concrete', { pad: true }); }
   drivable(id, x, y, z, yaw = 0, color = '#b0161e') { (this.cars ||= []).push({ id, pos: [x, y, z], yaw, color }); }
   tree(x, y, z) {     // a simple placed tree for flat worlds (terrain worlds grow their own forests)
     this.cyl('Trunk', [x, y + 2, z], [0.5, 4, 0.5], '#5a4130', 'wood');

@@ -3,7 +3,7 @@
 //
 // .json  { "playerr": 1, "room": {name, desc, maxPlayers}, "base": "baseplate", "env": {time, weather, fog, gravity,
 //          sculpt, paint}, "spawn": [x,y,z], "parts": [{name, shape, pos, size, color, material, rot, model, joint,
-//          light, kill, anchored, collide, transparency, reflectance, car}], "script": "…", "gui": [{name, type, text,
+//          light, kill, anchored, collide, transparency, reflectance, car, heli, pad, yacht}], "script": "…", "gui": [{name, type, text,
 //          x, y, w, h, …}], "tools": ["sword", …] }                      ← what Export makes
 // .js    the same world written as code, run in a locked-down worker (no page, no network, 5 seconds max):
 //          world.room({ name: 'Coin Rush', maxPlayers: 12 }); world.ground('island'); world.env({ time: 18 });

@@ -64,11 +64,14 @@ export default {
     b.ramp(R.x, 5, R.z - 14, 0, { h: 2.4, l: 11 });
     b.ramp(R.x + 18, 5, R.z - 10, 0, { h: 4, l: 16, color: '#e2552d' });
     b.ramp(R.x - 2, 5, R.z + 22, 180, { h: 2.4, l: 11, color: '#2d8be2' });
+    // a helicopter by the village, an empty pad at the villa, and a yacht moored at the end of the long pier
+    b.helipad(T.x - 24, 5.1, T.z + 38); b.helicopter('island_heli', T.x - 24, 5.3, T.z + 38, 60, '#c8102e'); b.helipad(V.x + 13, 5.1, V.z + 14, 10);
+    b.yacht('island_yacht', T.x - 8, T.z + 134, 0, 'CORAL QUEEN');
     b.part('spawn', 'SpawnLocation', [T.x, 5.2, T.z - 16], [5, 0.4, 5], '#3d6fd6', 'smooth');
     return {
       base: 'island',
       env: { time: 16.2, weather: 'clear', seed: 7, fog: 1, flats: [{ x: T.x, z: T.z, r: 46, h: 5, fall: 42 }, { x: 70, z: 372, r: 16, h: 6, fall: 30 }, { x: 92, z: 440, r: 30, h: 5, fall: 30 }, { x: V.x, z: V.z, r: 22, h: 5, fall: 30 }, { x: L.x, z: L.z, r: 8, h: 4, fall: 25 }] },
-      parts: b.parts, cars: b.cars,
+      parts: b.parts, cars: b.cars, crafts: b.crafts,
       script: `// Coral Isle: the lighthouse lamp pulses, and day slowly turns to sunset
 const lamp = game.part('LighthouseLamp');
 game.notify('Welcome to Coral Isle! Explore the island, swim, or climb the mountains.', 6);

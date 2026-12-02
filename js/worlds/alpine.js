@@ -32,11 +32,14 @@ export default {
     b.cyl('Embers', [F.x, C.h + 0.12, F.z], [1.6, 0.2, 1.6], '#ff5a12', 'lava', { collide: false, kill: true, shadow: false });
     for (const a of [0, 120, 240]) b.at(F.x, C.h, F.z, a, bb => bb.cyl('LogSeat', [0, 0.3, 2.8], [0.6, 2.4, 0.6], '#6b4a30', 'wood', { rot: [0, 0, 90] }));
     b.pier(C.x - 12, C.z - 32, 36, 200, 25.2);
+    // a helicopter by the cabin, and a landing pad on the peak above the lake
+    b.helipad(C.x + 17, C.h + 0.1, C.z + 10); b.helicopter('alpine_heli', C.x + 17, C.h + 0.3, C.z + 10, 200, '#e0641a');
+    b.helipad(120, 174.1, 260); for (const s of [-1, 1]) b.cyl('SummitPole', [120 + s * 7, 176.5, 266], [0.12, 5, 0.12], '#c9ccd0', 'metal'); b.box('SummitFlag', [127.75, 178.4, 266], [1.4, 0.85, 0.04], '#d81e2a', 'fabric', { collide: false });
     b.part('spawn', 'SpawnLocation', [C.x + 2, C.h + 0.2, C.z - 16], [6, 0.4, 6], '#4f8cff', 'smooth');
     return {
       base: 'alpine',
-      env: { time: 8.4, weather: 'clear', seed: 12, fog: 1.6, turbidity: 3, flats: [{ x: C.x, z: C.z, r: 26, h: C.h, fall: 40 }], veg: { pine: 1600, rocks: 260, grass: 0.8 } },
-      parts: b.parts,
+      env: { time: 8.4, weather: 'clear', seed: 12, fog: 1.6, turbidity: 3, flats: [{ x: C.x, z: C.z, r: 26, h: C.h, fall: 40 }, { x: 120, z: 260, r: 9, h: 174, fall: 14 }], veg: { pine: 1600, rocks: 260, grass: 0.8 } },
+      parts: b.parts, crafts: b.crafts,
       script: `// Alpine Lake: the campfire flickers
 const fire = game.part('Fire');
 game.every(0.12, () => fire && fire.set({ size: [0.8 + Math.random() * 0.3, 1.1 + Math.random() * 0.5, 0.8 + Math.random() * 0.3] }));

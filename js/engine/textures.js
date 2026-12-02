@@ -130,7 +130,8 @@ export function photo(path, fallbackKind, slot = 'map') {
   const t = fb.clone(); t.needsUpdate = true;
   const set = { t };
   cache.set(key, set);
-  const apply = img => { t.image = img; t.needsUpdate = true; };
+  // its own Source: clones share one, so setting t.image would also change every other photo with the same stand-in
+  const apply = img => { t.dispose(); t.source = new THREE.Source(img); t.needsUpdate = true; };
   loader.load(asset(path), x => apply(x.image), undefined, () => loader.load(assetBackup(path), x => apply(x.image)));
   return t;
 }

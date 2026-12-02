@@ -21,6 +21,7 @@ export function renderNav(active = '') {
       <a href="/studio.html" class="${active === 'create' ? 'on' : ''}">Create</a>
       <a href="/friends.html" class="${active === 'friends' ? 'on' : ''}">Friends <b class="badge hide" id="reqBadge"></b></a>
       <a href="/private.html" class="${active === 'private' ? 'on' : ''}">Private Rooms</a>
+      <a href="/play.html?house=me">My House</a>
       <a href="/shop.html" class="${active === 'shop' ? 'on' : ''}">Shop</a>
     </nav>
     <form class="search" id="navSearch" role="search"><input name="q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off"></form>

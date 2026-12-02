@@ -8,10 +8,10 @@ import * as S from '../core/settings-store.js';
 // Photo-scanned materials (Poly Haven, CC0) shipped in assets/textures/scan/<kind>/ — colour, bumps and
 // shininess photographed from real surfaces. size = how many metres one texture covers in real life.
 // Settings → Graphics → "Photo-scanned textures" turns them off (the generated textures are used instead).
-const SCANS = { brick: 1.0, concrete: 2.0, plaster: 1.0, wood: 1.5, planks: 1.7, marble: 1.5, asphalt: 3.0, metal: 0.5, tiles: 2.5, rock: 2.0 };
-const FALLBACK = { plaster: 'concrete', tiles: 'brick', planks: 'wood' };
+const SCANS = { brick: 1.0, concrete: 2.0, plaster: 1.0, wood: 1.5, planks: 1.7, marble: 1.5, asphalt: 3.0, metal: 0.5, tiles: 2.5, rock: 2.0, parquet: 1.6, carpet: 2.0, deck: 2.0, leather: 0.6, velvet: 0.6, laminate: 2.0, teak: 1.2 };
+const FALLBACK = { plaster: 'concrete', tiles: 'brick', planks: 'wood', parquet: 'wood', deck: 'wood', laminate: 'wood', teak: 'wood', carpet: 'fabric', leather: 'fabric', velvet: 'fabric' };
 function scanned(kind, c, opts = {}) {
-  const base = 'textures/scan/' + kind + '/', fb = { brick: 'brick', concrete: 'concrete', plaster: 'concrete', wood: 'wood', planks: 'wood', marble: 'marble', asphalt: 'asphalt', metal: 'metal', tiles: 'brick', rock: 'rock' }[kind];
+  const base = 'textures/scan/' + kind + '/', fb = { brick: 'brick', concrete: 'concrete', plaster: 'concrete', wood: 'wood', planks: 'wood', marble: 'marble', asphalt: 'asphalt', metal: 'metal', tiles: 'brick', rock: 'rock', parquet: 'wood', deck: 'wood', laminate: 'wood', teak: 'wood', carpet: 'fabric', leather: 'fabric', velvet: 'fabric' }[kind];
   const m = std(c, opts.rough ?? 1, opts.metal ?? 0, opts.extra);
   return triplanar(m, {
     map: photo(base + 'color.jpg', fb), normalMap: photo(base + 'normal.jpg', fb, 'normalMap'), roughnessMap: photo(base + 'rough.jpg', fb, 'roughnessMap'),
@@ -25,7 +25,7 @@ export const MATERIALS = {
   marble: { label: 'Marble' }, neon: { label: 'Neon' }, grass: { label: 'Grass' }, sand: { label: 'Sand' }, rock: { label: 'Rock' },
   snow: { label: 'Snow' }, asphalt: { label: 'Asphalt' }, ice: { label: 'Ice' }, water: { label: 'Water' }, mirror: { label: 'Mirror' },
   fabric: { label: 'Fabric' }, lava: { label: 'Lava' }, facade: { label: 'Skyscraper windows' }, chrome: { label: 'Chrome' },
-  plaster: { label: 'Plaster' }, tiles: { label: 'Roof tiles' },
+  plaster: { label: 'Plaster' }, tiles: { label: 'Roof tiles' }, parquet: { label: 'Herringbone parquet' }, laminate: { label: 'Laminate floor' }, deck: { label: 'Wooden deck' }, teak: { label: 'Teak' }, carpet: { label: 'Carpet' }, leather: { label: 'Leather' }, velvet: { label: 'Velvet' },
 };
 const cache = new Map();
 

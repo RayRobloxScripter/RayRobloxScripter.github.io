@@ -23,6 +23,8 @@
       <button class="hbtn" id="menuBtn" aria-label="Menu">☰</button>
       <button class="hbtn" id="chatBtn" aria-label="Chat">💬</button>
       <button class="hbtn" id="emoteBtn" aria-label="Emotes (G)" title="Emotes (G)">💃</button>
+      <button class="hbtn" id="taskBtn" aria-label="Daily tasks" title="Daily tasks">📋</button>
+      <button class="hbtn hide" id="decoBtn" aria-label="Decorate (B)" title="Decorate (B)">🛋️</button><button class="hbtn hide" id="doorBtn" aria-label="Who can visit" title="Who can visit">🚪</button>
       <button class="hbtn hide" id="specBtn" aria-label="Spectate" title="Spectate: watch other players">👁</button>
       <button class="hbtn hide live-btn" id="liveBtn" aria-label="Go live" title="Go live">🔴</button><div class="live-badge hide" id="liveBadge"></div>
     </div>
@@ -37,6 +39,7 @@
     <div class="notice-stack" id="notices"></div>
     <div class="health" id="health"><i style="width:100%"></i></div>
     <div class="crosshair" id="crosshair"></div>
+    <div class="craft-hud hide" id="craftHud"><canvas width="1180" height="420"></canvas><div class="ck"></div><div class="cb"></div></div>
     <div class="car-hint hide" id="carHint"></div>
     <div class="car-panel hide" id="carPanel"><div class="speed"><b id="carSpeed">0</b><span>km/h</span></div><div class="fuel"><span>⛽</span><div class="fuel-track"><i id="fuelBar"></i></div><span id="fuelPct">100%</span></div><div class="fuel"><span>🔧</span><div class="fuel-track"><i id="hpBar"></i></div><span id="hpPct">100%</span></div></div>
     <div class="car-btns"><button class="hbtn wide hide" id="carBtn">🚗 Drive</button><button class="hbtn wide hide" id="fuelBtn">⛽ Hold to fill / fix</button><button class="hbtn wide hide" id="towBtn">🛻 Tow</button></div>
