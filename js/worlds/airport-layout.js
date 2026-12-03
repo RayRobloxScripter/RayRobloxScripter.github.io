@@ -7,7 +7,7 @@ export const GATES = [];
 for (let i = 0; i < 15; i++) { const x = PIER.x0 + 32 + i * 40; GATES.push({ n: 'A' + (i + 1), side: 1, x, z: PIER.z1 + 25, yaw: Math.PI, tx: x - 10 }, { n: 'B' + (i + 1), side: -1, x, z: PIER.z0 - 25, yaw: 0, tx: x + 10 }); }
 export const STANDS = [...GATES, ...[0, 1, 2, 3].map(i => ({ n: 'S' + (i + 1), x: 2480 + i * 46, z: 52, yaw: 0, remote: true }))];
 export const gate = n => GATES.find(g => g.n === n);
-export const FLY = [['sync1', 'A1'], ['sync2', 'B1'], ['sync3', 'A3'], ['sync4', 'B3']], PARKED = ['A6', 'A9', 'A13', 'B6', 'B10', 'B14'];
+export const FLY = [['sync1', 'A1'], ['sync2', 'B1'], ['sync3', 'A3'], ['sync4', 'B3'], ['sync5', 'A6'], ['sync6', 'A9'], ['sync7', 'A13'], ['sync8', 'B6'], ['sync9', 'B10'], ['sync10', 'B14']];   // every plane can be boarded and flown
 // hard ground: [x0, z0, x1, z1, kind]
 export const PAVED = [
   [-3700, 237.5, -1500, 282.5, 'runway'], [-3700, 118, -1500, 142, 'taxi'], [-3060, -175, -2190, 100, 'apron'], [-2230, 60, -2190, 118, 'taxi'],

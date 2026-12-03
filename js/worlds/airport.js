@@ -15,7 +15,7 @@ export default {
       base: 'airfield', airport: true,
       env: { time: 15.4, weather: 'clear', seed: 7, fog: 0.16, far: true, blue: 0.8, bloom: 0.2, turbidity: 1.2, veg: { trees: 900, rocks: 40 } },
       parts: b.parts, cars: b.cars, crafts: FLY.map(([id, n]) => { const g = gate(n); return { kind: 'plane', id, pos: [g.x, Y, g.z], yaw: g.yaw * 180 / Math.PI }; }),
-      script: `game.notify('Welcome to Sync International! Take a suitcase inside, check it in, go through security and walk to gate A1, A3, B1 or B3.', 9);`,
+      script: `game.notify('Welcome to Sync International! Take a suitcase inside, check it in, go through security and walk to any gate with a plane. The closest are A1, A3, B1 and B3.', 9);`,
     };
   },
 };

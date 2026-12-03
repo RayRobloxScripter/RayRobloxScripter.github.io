@@ -82,18 +82,23 @@ export class Cabin {
     for (const d of DOORS) { const k = DOORS.indexOf(d); if (!c.airborne && c.speed < 2) add(V(1.75, FLOOR + 1.1, d.z), 1.5, { bias: 0.25, icon: '🚪', text: (c.door[k] ? 'close' : 'open') + ' the door', go: () => this.askDoor(c, k) }); }
     return list.filter(x => x.s < 1.5).sort((a, b) => a.s - b.s)[0] || null;
   }
-  askDoor(c, k) { const open = !c.door[k]; if (open && k === 0 && !c.sink && !this.cm.airport?.docked(c)) return this.cm.say('No jet bridge here. Use the back door: it has its own stairs.', 3); if (!this.cm.owns(c) && this.cm.net) { if (c.seats[0]) return this.cm.net.askDoor(c, k, open); c.simByMe = true; } c.doors(open, k); if (this.cm.net) { this.cm.net.send(c, true); if (c.settled) c.unpack(c.pack()); } }
+  askDoor(c, k, open = !c.door[k]) { const g = this.cm.airport?.standAt(c); if (open && k === 0 && !c.sink && (!g || g.remote)) return this.cm.say('No jet bridge here. Use the back door: it has its own stairs.', 3); if (!this.cm.owns(c) && this.cm.net) { if (c.seats[0]) return this.cm.net.askDoor(c, k, open); c.simByMe = true; } c.doors(open, k); if (this.cm.net) { this.cm.net.send(c, true); if (c.settled) c.unpack(c.pack()); } }
   // someone else asked for a door and I'm the one running this plane
-  doorAsked(c, q) { if (c.airborne || c.speed >= 2 || c.wreck || (q.k !== 0 && q.k !== 1) || c.door[q.k] === !!q.o) return; c.doors(!!q.o, q.k); this.cm.net?.send(c, true); if (this.cm.mine?.craft === c) this.cm.say(q.o ? 'Someone opened a door' : 'Someone closed a door', 2.5); }
+  doorAsked(c, q) { if (c.airborne || c.speed >= 2 || c.wreck || (q.k !== 0 && q.k !== 1) || (c.door[q.k] === !!q.o && (q.k === 1 || !q.o || this.cm.airport?.docked(c)))) return; c.doors(!!q.o, q.k); this.cm.net?.send(c, true); if (this.cm.mine?.craft === c) this.cm.say(q.o ? 'Someone opened a door' : 'Someone closed a door', 2.5); }
   // standing outside a plane that isn't moving: open its door, or climb in if there are no stairs
   outside() {
     const P = this.P; if (!P || P.cabin || P.dead || P.inCar || this.cm.mine) return null; let best = null;
+    // at the end of a walkway: the front door of whatever is parked there
+    const A = this.cm.airport, br = A?.bridgeAt(P.body.pos); if (br) {
+      const c = this.cm.list.find(x => x.kind === 'plane' && !x.wreck && A.gateOf(x, 9) === br.g); if (!c) { const n = this.cm.list.filter(x => x.kind === 'plane' && !x.wreck && A.docked(x)).map(x => A.gateOf(x).n).sort((a, b) => a[0].localeCompare(b[0]) || a.slice(1) - b.slice(1)); return { info: n.length ? `No plane here right now. There are planes at ${n.join(', ')}.` : 'No plane here right now.' }; }
+      if (c.airborne || c.speed >= 2 || c.push || !A.standAt(c)) return { info: 'Wait until the plane is parked.' }; return c.door[0] && A.docked(c) ? null : { s: 0, text: 'open the plane door', btn: '🚪 Open door', go: () => this.askDoor(c, 0, true) };
+    }
     for (const c of this.cm.list) {
-      if (c.kind !== 'plane' || c.wreck || c.airborne || c.speed >= 2 || P.body.pos.distanceToSquared(c.pos) > 700) continue; const l = c.toLocal(P.body.pos.clone()), dock = !!this.cm.airport?.docked(c); if (l.x < 1.2 || l.x > 6.5 || l.y > FLOOR + 1.3 || l.y < -GEAR - 1.8) continue;
+      if (c.kind !== 'plane' || c.wreck || c.airborne || c.speed >= 2 || P.body.pos.distanceToSquared(c.pos) > 700) continue; const l = c.toLocal(P.body.pos.clone()); if (l.x < 1.2 || l.x > 6.5 || l.y > FLOOR + 1.3 || l.y < -GEAR - 1.8) continue;
       DOORS.forEach((d, k) => {
-        if (k === 0 && !c.sink && (!dock || l.y < FLOOR - 1)) return; if (k === 1 && dock && l.y > FLOOR - 1 && l.x > 3) return; const s = Math.hypot(l.x - 2, l.z - d.z); if (Math.abs(l.z - d.z) > 3 || (best && best.s <= s)) return;
+        if (k === 0 && !c.sink) return; const s = Math.hypot(l.x - 2, l.z - d.z); if (Math.abs(l.z - d.z) > 3 || (best && best.s <= s)) return;
         if (!c.door[k]) best = { s, text: 'open the plane door', btn: '🚪 Open door', go: () => this.askDoor(c, k) };
-        else if (c.doorK[k] > 0.7 && (c.sink || !c.stairsOn) && !(k === 0 && dock) && l.x < 4.5) best = { s, text: 'climb into the plane', btn: '✈️ Climb in', go: () => { const at = V(1.2, FLOOR, d.z); P.body.pos.copy(c.local(at.clone())); P.body.vel.copy(c.vel); this.enter(c, at); } };
+        else if (c.doorK[k] > 0.7 && (c.sink || !c.stairsOn) && l.x < 4.5) best = { s, text: 'climb into the plane', btn: '✈️ Climb in', go: () => { const at = V(1.2, FLOOR, d.z); P.body.pos.copy(c.local(at.clone())); P.body.vel.copy(c.vel); this.enter(c, at); } };
       });
     }
     return best;
