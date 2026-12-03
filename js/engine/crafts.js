@@ -96,6 +96,13 @@ export class Crafts {
   craftAt(p, not) { for (const c of this.list) if (c !== not && c.kind === 'yacht' && c.inside(p)) return c; return null; }
   platform(p) { const c = this.craftAt(p); if (!c) return V(0, 0, 0); const r = p.clone().sub(c.pos); return c.vel.clone().add(V(c.r * r.z, 0, -c.r * r.x)); }
   near(c, d) { return this.world.camera.position.distanceTo(c.pos) < d + c.size; }
+  // a player who is written down in a seat but has left the game
+  gone(pid) { return !!this.mp && pid !== this.me.pid && performance.now() - (this.mpAt ??= performance.now()) > 8000 && !this.mp.remotes.has(pid); }
+  // nobody is running this plane any more (its pilot left or lost their connection): take over, or it would hang there for ever
+  adopt(c) {
+    if (!this.net || !c.net || c.settled || c.wreck || this.owns(c) || (c.seats[0] && !this.gone(c.seats[0])) || performance.now() - c.net.at < 4000 + (this.jitA ??= Math.random() * 3000)) return;
+    if (c.seats[0]) { this.net.release(c, 0); c.seats[0] = null; } c.simByMe = true; this.tookAt = performance.now(); c.push = false; if (c.parked) c.halt(); else if (c.agl > 8) c.ap = { mode: 'HOLD', hdg: c.yaw, alt: c.pos.y, spd: Math.max(80, c.speed) }; this.net.send(c, true);
+  }
   owns(c) { return this.mine?.craft === c && !!this.mine.seat.drive || (c.simByMe && !c.seats.some((s, i) => s && c.seatDefs[i].drive)); }
   anyAboard(c) { return c.busy || this.deck === c || this.player?.cabin === c || [...(this.mp?.remotes.values() || [])].some(r => r.on === c.id); }
   say(t, s = 3) { if (this.sayT !== t || performance.now() - this.sayAt > 2500) { this.sayT = t; this.sayAt = performance.now(); this.hud?.notify(t, s); } }
@@ -135,7 +142,7 @@ export class Crafts {
     else { this.say(seat.pax ? (isMobile() ? 'Use the buttons for your tray table, window blind and the view.' : 'F tray table · B window blind · V outside view · E stand up') : seat.crew ? (isMobile() ? '📢 makes an announcement' : 'Press N to make an announcement') : 'Ahh.', 5); this.onEvent?.('ride', { kind: 'plane' }); }
   }
   leavePlane(force) {
-    const { craft: c, i, seat } = this.mine, P = this.player; if (seat.drive && c.airborne && !force && !c.ap) { c.ap = { mode: 'HOLD', hdg: c.yaw, alt: c.pos.y, spd: Math.max(80, c.speed) }; this.say('You left the controls: the autopilot is flying.', 4); } else if (seat.drive && !force && c.onGround && c.speed < 3) { c.brake = true; }
+    const { craft: c, i, seat } = this.mine, P = this.player; if (seat.drive && c.airborne && !force && !c.ap) { c.ap = { mode: 'HOLD', hdg: c.yaw, alt: c.pos.y, spd: Math.max(80, c.speed) }; this.say('You left the controls: the autopilot is flying.', 4); } else if (seat.drive && !force && c.onGround && c.speed < 3) { c.brake = true; c.push = false; }
     P.cabin = c; P.lp = seat.door.clone(); P.lp.y = FLOOR + 0.01; P.body.radius = 0.27; P.body.vel.set(0, 0, 0); P.inCar = false; P.lastGround = null; P.lastTouch = new Set(); P.yaw = c.yaw + (seat.yaw || 0); P.character.root.visible = true; P.character.root.scale.setScalar(1);
     this.cabin.camWas = Math.min(30, this.camWas || 8); this.cam.dist = 2.4; this.cam.yaw = P.yaw + Math.PI; this.cam.pitch = 0.2; c.seats[i] = null; this.net?.release(c, i); this.mine = null;
   }
@@ -227,10 +234,11 @@ export class Crafts {
     for (const c of [...this.list].sort((a, b) => (a.kind === 'yacht' ? 0 : 1) - (b.kind === 'yacht' ? 0 : 1))) {
       if (m?.seat.drive && m.craft === c && this.refuel(c, dt)) { c.visual?.(dt); this.net?.send(c); continue; }
       if (this.owns(c) || !this.net) { const inp = m?.craft === c && m.seat.drive ? this.controls(c) : null; c.step(dt, inp); if (c.kind === 'yacht') c.visual(dt); if (c.kind !== 'yacht' && !c.settled) { const s = c.vel.length() * dt; c.flown += s; if (inp && c.agl > 2) this.onEvent?.('fly', { m: s, alt: c.agl, kind: c.kind }); } else if (inp && c.kind === 'yacht') this.onEvent?.('sail', { m: Math.abs(c.u) * dt }); this.net?.send(c); if (!inp && c.kind !== 'yacht' && c.settled && c.rpm < 0.02 && !c.wreck) this.handOver(c); if (!inp && c.kind === 'yacht' && Math.abs(c.u) < 0.05 && !c.sunk) this.handOver(c); if (!this.net) c.simByMe = true; }
-      else c.follow(dt);
+      else { c.follow(dt); if (c.kind === 'plane') this.adopt(c); }
+      if (c.kind === 'plane') c.watch(dt);
       // left behind somewhere, or a wreck nobody looks after: it comes back home
       const lost = !this.anyAboard(c) && (c.wreck ? c.wreckT < -5 || c.kind === 'yacht' : c.pos.distanceTo(c.home.pos) > 12 || c.health < 0.98); c.awayT = lost ? (c.awayT || 0) + dt : 0;
-      if (c.awayT > (c.wreck ? 3 : AWAY) + (this.net && !c.simByMe ? 4 + (this.jit ??= Math.random() * 8) : 0)) { c.awayT = 0; c.simByMe = true; c.respawn(); }
+      if (c.awayT > (c.wreck ? 3 : AWAY) + (this.net && !c.simByMe ? 4 + (this.jit ??= Math.random() * 8) : 0)) { c.awayT = 0; c.simByMe = true; this.tookAt = performance.now(); c.respawn(); }
     }
     if (this.deck && before && !P.inCar) {                            // carried along by the deck
       const M = this.deck.root.matrixWorld.clone().multiply(before.m), d = this.deck.yaw - before.yaw; P.body.pos.applyMatrix4(M); P.body.vel.applyAxisAngle(UP, d); P.yaw += d; this.cam.yaw += d; P.character.root.position.copy(P.body.pos); P.character.root.rotation.y = P.yaw;
@@ -330,7 +338,7 @@ export class CraftNet {
       const v = s.val(); if (!v) return; c.seatDefs.forEach((_, i) => { const now = v['s' + i] || null; if (c.seats[i] === this.me.pid && now !== this.me.pid && cm.mine?.craft === c && cm.mine.i === i) return; c.seats[i] = now; });
       if (c.kind === 'plane') { cm.cabin.got(c, v); const q = v.dq; if (q && q.t !== c.dqT) { const first = c.dqT === undefined; c.dqT = q.t; if (!first && cm.owns(c)) cm.cabin.doorAsked(c, q); } else if (!q && c.dqT === undefined) c.dqT = 0; }
       if (v.h && v.h !== c.hornAt) { if (c.hornAt !== undefined && v.hb !== this.me.pid) cm.horn(c); } c.hornAt = v.h || 0;
-      const pilot = c.seats.find((p, i) => p && c.seatDefs[i].drive); if (pilot && pilot !== this.me.pid) c.simByMe = false; if (!v.d) return;
+      const pilot = c.seats.find((p, i) => p && c.seatDefs[i].drive); if (pilot && pilot !== this.me.pid && !(c.kind === 'plane' && cm.gone(pilot))) c.simByMe = false; if (!pilot && c.kind === 'plane' && c.simByMe && v.by && v.by !== this.me.pid && v.by < this.me.pid && performance.now() - (cm.tookAt ?? -1e9) > 1500) c.simByMe = false; if (!v.d) return;
       // just respawned here, but someone's game was still sending the old wreck: ours is newer, send it again
       if (v.by !== this.me.pid && c.kind === 'heli' && (v.rv || 0) < (c.rv || 0) && performance.now() - (cm.calledAt ?? -1e9) < 5000) { setTimeout(() => this.send(c, true)); return; }
       if (v.rv != null && v.rv !== c.rv && v.by !== this.me.pid && c.rv !== undefined) { c.simByMe = false; if (c.kind !== 'yacht') c.repair(); } c.rv = v.rv ?? c.rv; if (!cm.owns(c)) { c.unpack(v.d); if (!c.net0) { c.net0 = true; c.net && (c.kind !== 'yacht' ? (c.pos.copy(c.net.p), c.q.copy(c.net.q)) : (c.pos.x = c.net.x, c.pos.z = c.net.z, c.yawA = c.net.y)); } }
@@ -338,7 +346,7 @@ export class CraftNet {
   }
   async claim(c, i) {
     const { update, runTransaction, onDisconnect } = this.fb, me = this.me.pid; await update(this.path(c), { t: Date.now() }).catch(() => {});
-    const res = await runTransaction(this.path(c, '/s' + i), v => (v && v !== me ? undefined : me)).catch(() => null); if (!res?.committed) return false; onDisconnect(this.path(c, '/s' + i)).remove(); return true;
+    const res = await runTransaction(this.path(c, '/s' + i), v => (v && v !== me && !this.cm?.gone(v) ? undefined : me)).catch(() => null); if (!res?.committed) return false; onDisconnect(this.path(c, '/s' + i)).remove(); return true;
   }
   release(c, i) { this.fb.update(this.path(c), { ['s' + i]: null, t: Date.now() }).catch(() => {}); }
   send(c, force = false) { const now = performance.now(), idle = c.kind !== 'yacht' ? c.settled && c.rpm < 0.02 : c.anchor && Math.abs(c.u) < 0.05; if (!force && now - (this.last.get(c.id) || 0) < (idle ? 2000 : 100)) return; this.last.set(c.id, now); this.fb.update(this.path(c), { d: c.pack(), rv: c.rv || 0, by: this.me.pid, t: Date.now() }).catch(() => {}); }

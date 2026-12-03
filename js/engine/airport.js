@@ -265,12 +265,12 @@ export class Airport {
   gateOf(c, r = 4) { for (const g of STANDS) if (Math.hypot(g.x - c.pos.x, g.z - c.pos.z) < r) return g; return null; }
   standAt(c) { const g = this.gateOf(c, 9); return g && Math.abs(Math.atan2(Math.sin(c.yaw - g.yaw), Math.cos(c.yaw - g.yaw))) < 0.35 ? g : null; }
   // close enough to its gate: roll the last bit so the door meets the walkway
-  dock(c) { const g = this.standAt(c); if (!g || g.remote || c.airborne || c.speed > 1 || c.push || c.sink || c.parts.gear <= 0 || this.docked(c)) return; c.pos.set(g.x, Y + GEAR, g.z); c.q.setFromAxisAngle(UP, g.yaw); c.vel.set(0, 0, 0); c.w.set(0, 0, 0); c.settled = true; c.onGround = true; c.brake = true; c.thr = 0; c.sync(); }
+  dock(c) { const g = this.gateOf(c, 9); if (!g || g.remote || c.sink || !c.parked) return; c.halt(); if (this.docked(c)) return; c.gear = true; c.gearK = 1; c.parts.gear = Math.max(c.parts.gear, 0.6); c.pos.set(g.x, Y + GEAR, g.z); c.q.setFromAxisAngle(UP, g.yaw); c.sync(); c.was?.copy(c.pos); }
   // the walkway you are at the end of
   bridgeAt(p) { return Math.abs(p.y - (Y + GEAR - 0.55)) > 1.3 ? null : this.bridges.find(b => Math.hypot(p.x - b.px, p.z - b.doorZ) < 4) || null; }
   // a free gate if someone else is parked at this plane's own one
   homeFor(c) { const free = (x, z) => !this.crafts.list.some(o => o !== c && o.kind === 'plane' && !o.airborne && Math.hypot(o.pos.x - x, o.pos.z - z) < 36), h = c.home; if (free(h.pos.x, h.pos.z)) return h; const g = GATES.filter(q => free(q.x, q.z)).sort((a, b) => Math.hypot(a.x - h.pos.x, a.z - h.pos.z) - Math.hypot(b.x - h.pos.x, b.z - h.pos.z))[0]; return g ? { pos: V(g.x, h.pos.y, g.z), yaw: g.yaw } : h; }
-  docked(c) { const g = this.gateOf(c, 0.7); return !!g && !g.remote && !c.airborne && Math.abs(Math.atan2(Math.sin(c.yaw - g.yaw), Math.cos(c.yaw - g.yaw))) < 0.03 ? g : null; }
+  docked(c) { const g = this.gateOf(c, 0.7); return !!g && !g.remote && (c.settled || c.parked) && Math.abs(Math.atan2(Math.sin(c.yaw - g.yaw), Math.cos(c.yaw - g.yaw))) < 0.03 ? g : null; }
   planes(dt) {
     const C = this.crafts; if (!C) return; const used = new Map(); this.tow.visible = false;
     for (const c of C.list) if (c.kind === 'plane') {

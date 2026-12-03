@@ -79,22 +79,30 @@ export class Cabin {
     if (cy && cy[2] === '1') c.seats.forEach((pid, i) => { const s = PLANE_SEATS[i]; if (pid && s.pax && !c.x.ml['m' + i]) add(s.hip.clone().setY(s.hip.y + 0.3), 2.1, { bias: -0.35, icon: '🍽️', text: `serve the ${MEALS[cy[1]][1]} to ${this.name(pid)}`, go: () => { this.set(c, 'tr', 't' + i, 1); this.set(c, 'ml', 'm' + i, { m: cy[1] }); P.carry = null; this.cm.audio?.play('coin'); this.cm.onEvent?.('serve', {}); } }); });
     if (cy) add(V(-1.2, FLOOR + 1, -9.4), 1.3, { bias: 0.5, icon: '🗑️', text: 'throw the food away', go: () => { P.carry = null; } });
     c.seatDefs.forEach((s, i) => { if (c.seats[i] || Math.abs(s.hip.z - l.z) > 2 || (s.lav != null && !this.inLav(c, s.lav, true))) return; add(s.hip.clone().setY(s.hip.y + 0.35), s.drive || s.crew ? 1.7 : 2.0, { seat: { craft: c, i, seat: s }, icon: s.drive ? '✈️' : s.lav != null ? '🚽' : '💺', text: s.drive ? 'fly the plane' : s.crew && i === 1 ? 'sit in the first officer’s seat' : s.lav != null ? 'sit on the toilet' : `sit in ${s.name}` }); });
-    for (const d of DOORS) { const k = DOORS.indexOf(d); if (!c.airborne && c.speed < 2) add(V(1.75, FLOOR + 1.1, d.z), 1.5, { bias: 0.25, icon: '🚪', text: (c.door[k] ? 'close' : 'open') + ' the door', go: () => this.askDoor(c, k) }); }
+    for (const d of DOORS) { const k = DOORS.indexOf(d); if (c.parked) add(V(1.75, FLOOR + 1.1, d.z), 1.5, { bias: 0.25, icon: '🚪', text: (c.door[k] ? 'close' : 'open') + ' the door', go: () => this.askDoor(c, k) }); }
     return list.filter(x => x.s < 1.5).sort((a, b) => a.s - b.s)[0] || null;
   }
-  askDoor(c, k, open = !c.door[k]) { const g = this.cm.airport?.standAt(c); if (open && k === 0 && !c.sink && (!g || g.remote)) return this.cm.say('No jet bridge here. Use the back door: it has its own stairs.', 3); if (!this.cm.owns(c) && this.cm.net) { if (c.seats[0]) return this.cm.net.askDoor(c, k, open); c.simByMe = true; } c.doors(open, k); if (this.cm.net) { this.cm.net.send(c, true); if (c.settled) c.unpack(c.pack()); } }
+  captain(c) { const p = c.seats[0]; return p && !this.cm.gone(p) ? p : null; }
+  askDoor(c, k, open = !c.door[k]) {
+    const cm = this.cm, g = cm.airport?.gateOf(c, 9); if (!c.parked) return; if (open && k === 0 && !c.sink && (!g || g.remote)) return cm.say('No jet bridge here. Use the back door: it has its own stairs.', 3);
+    if (!cm.net || cm.owns(c)) { if (c.push) c.halt(); c.doors(open, k); cm.net?.send(c, true); return; }
+    if (!this.captain(c)) return this.forceDoor(c, k, open);
+    // the captain's game does it. If it doesn't answer (closed laptop, other tab), do it from here
+    cm.net.askDoor(c, k, open); setTimeout(() => { if (c.door[k] !== open && c.parked && !cm.owns(c)) this.forceDoor(c, k, open); }, 1500);
+  }
+  forceDoor(c, k, open) { const cm = this.cm; c.halt(); c.doors(open, k); if (!this.captain(c)) { c.simByMe = true; cm.tookAt = performance.now(); } cm.net?.send(c, true); c.unpack(c.pack()); }
   // someone else asked for a door and I'm the one running this plane
-  doorAsked(c, q) { if (c.airborne || c.speed >= 2 || c.wreck || (q.k !== 0 && q.k !== 1) || (c.door[q.k] === !!q.o && (q.k === 1 || !q.o || this.cm.airport?.docked(c)))) return; c.doors(!!q.o, q.k); this.cm.net?.send(c, true); if (this.cm.mine?.craft === c) this.cm.say(q.o ? 'Someone opened a door' : 'Someone closed a door', 2.5); }
+  doorAsked(c, q) { if (!c.parked || (q.k !== 0 && q.k !== 1) || (c.door[q.k] === !!q.o && (q.k === 1 || !q.o || this.cm.airport?.docked(c)))) return; if (c.push) c.halt(); c.doors(!!q.o, q.k); this.cm.net?.send(c, true); if (this.cm.mine?.craft === c) this.cm.say(q.o ? 'Someone opened a door' : 'Someone closed a door', 2.5); }
   // standing outside a plane that isn't moving: open its door, or climb in if there are no stairs
   outside() {
     const P = this.P; if (!P || P.cabin || P.dead || P.inCar || this.cm.mine) return null; let best = null;
     // at the end of a walkway: the front door of whatever is parked there
     const A = this.cm.airport, br = A?.bridgeAt(P.body.pos); if (br) {
       const c = this.cm.list.find(x => x.kind === 'plane' && !x.wreck && A.gateOf(x, 9) === br.g); if (!c) { const n = this.cm.list.filter(x => x.kind === 'plane' && !x.wreck && A.docked(x)).map(x => A.gateOf(x).n).sort((a, b) => a[0].localeCompare(b[0]) || a.slice(1) - b.slice(1)); return { info: n.length ? `No plane here right now. There are planes at ${n.join(', ')}.` : 'No plane here right now.' }; }
-      if (c.airborne || c.speed >= 2 || c.push || !A.standAt(c)) return { info: 'Wait until the plane is parked.' }; return c.door[0] && A.docked(c) ? null : { s: 0, text: 'open the plane door', btn: '🚪 Open door', go: () => this.askDoor(c, 0, true) };
+      if (!c.parked) return { info: 'The plane is moving. Wait until it stops.' }; if (this.captain(c) && (c.push || c.thr > 0.05) && !A.gateOf(c, 1.5)) return { info: 'This plane is leaving. Catch the next one!' }; return c.door[0] && A.docked(c) ? null : { s: 0, text: 'open the plane door', btn: '🚪 Open door', go: () => this.askDoor(c, 0, true) };
     }
     for (const c of this.cm.list) {
-      if (c.kind !== 'plane' || c.wreck || c.airborne || c.speed >= 2 || P.body.pos.distanceToSquared(c.pos) > 700) continue; const l = c.toLocal(P.body.pos.clone()); if (l.x < 1.2 || l.x > 6.5 || l.y > FLOOR + 1.3 || l.y < -GEAR - 1.8) continue;
+      if (c.kind !== 'plane' || !c.parked || P.body.pos.distanceToSquared(c.pos) > 700) continue; const l = c.toLocal(P.body.pos.clone()); if (l.x < 1.2 || l.x > 6.5 || l.y > FLOOR + 1.3 || l.y < -GEAR - 1.8) continue;
       DOORS.forEach((d, k) => {
         if (k === 0 && !c.sink) return; const s = Math.hypot(l.x - 2, l.z - d.z); if (Math.abs(l.z - d.z) > 3 || (best && best.s <= s)) return;
         if (!c.door[k]) best = { s, text: 'open the plane door', btn: '🚪 Open door', go: () => this.askDoor(c, k) };

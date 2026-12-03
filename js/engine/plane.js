@@ -48,7 +48,7 @@ export class Plane {
   }
   reset() {
     this.thr = 0; this.n1 = [0, 0]; this.engine = 'OFF'; this.fuel = 1; this.parts = { hull: 1, engL: 1, engR: 1, wingL: 1, wingR: 1, tail: 1, gear: 1 }; this.flaps = 0; this.flapK = 0; this.gear = true; this.gearK = 1; this.spoil = 0; this.rev = 0; this.brake = true; this.braking = 0; this.door = [true, true]; this.doorK = [1, 1]; this.ap = null; this.push = false; this.lamp = undefined;
-    this.settled = true; this.wreck = false; this.sink = 0; this.hitCool = 0; this.stick = { x: 0, y: 0, z: 0 }; this.agl = 0; this.vsi = 0; this.alpha = 0; this.stalled = false; this.flown = 0; this.load = 1; this.comp = [SAG, SAG, SAG]; this.onGround = true; this.awayT = 0; this.called = {}; this.steer = 0; this.gearUp = false; this.spin = 0; this.air = false;
+    this.settled = true; this.wreck = false; this.sink = 0; this.hitCool = 0; this.stick = { x: 0, y: 0, z: 0 }; this.agl = 0; this.vsi = 0; this.alpha = 0; this.stalled = false; this.flown = 0; this.load = 1; this.comp = [SAG, SAG, SAG]; this.onGround = true; this.awayT = 0; this.called = {}; this.steer = 0; this.gearUp = false; this.stopT = 1; this.spin = 0; this.air = false;
   }
   local(v, out = V(0, 0, 0)) { return out.copy(v).applyQuaternion(this.q).add(this.pos); }
   toLocal(v, out = V(0, 0, 0)) { return out.copy(v).sub(this.pos).applyQuaternion(_q.copy(this.q).invert()); }
@@ -56,6 +56,10 @@ export class Plane {
   get pitch() { return Math.asin(clamp(_f.set(0, 0, 1).applyQuaternion(this.q).y, -1, 1)); }                                  // up is +
   get bank() { const l = _f.set(1, 0, 0).applyQuaternion(this.q).y, u = _u.set(0, 1, 0).applyQuaternion(this.q).y; return Math.atan2(l, u); }          // right wing down is +
   get health() { return Math.min(...Object.values(this.parts)); }
+  // really standing still on the ground (or floating), whatever the last message from its pilot said. Doors go by this
+  get parked() { if (this.wreck || this.stopT < 0.4) return false; const T = this.cm.world.terrain; return this.sink > 0 || this.settled || !T || this.pos.y - GEAR - T.heightAt(this.pos.x, this.pos.z) < 2.5; }
+  watch(dt) { const v = this.was ? this.was.distanceTo(this.pos) / Math.max(dt, 1e-3) : 0; (this.was ??= V(0, 0, 0)).copy(this.pos); this.stopT = v < 1.5 ? this.stopT + dt : 0; }
+  halt() { this.push = false; this.vel.set(0, 0, 0); this.w.set(0, 0, 0); this.thr = 0; this.rev = 0; this.ap = null; this.brake = true; if (!this.sink) { this.settled = true; this.onGround = true; } }
   get airborne() { return !this.onGround && !this.settled && !this.sink; }
   get busy() { return this.seats.some(Boolean); }
   get speed() { return this.vel.length(); }
@@ -70,7 +74,7 @@ export class Plane {
       if (inp.up && this.engine === 'OFF' && this.fuel > 0 && !this.push) { this.engine = 'START'; this.startT = 0; cm.say('Starting engines…', 3); }
       if (inp.up) { this.thr = Math.min(1, Math.max(0, this.thr) + dt * 0.42); this.rev = 0; } else if (inp.down) { if (this.thr > 0) this.thr = Math.max(0, this.thr - dt * 0.55); else if (this.onGround && this.speed > 8) this.rev = Math.min(1, this.rev + dt * 1.2); } if (!inp.down || this.speed < 6) this.rev = Math.max(0, this.rev - dt * 2);
       this.braking += ((inp.brake ? 1 : 0) - this.braking) * Math.min(1, dt * 4); if (this.thr > 0.12 && this.brake && this.engine === 'RUN') { this.brake = false; if (this.door.some(Boolean)) this.doors(false); }
-    } else { this.braking = this.onGround ? 0.6 : 0; this.rev = 0; if (!this.ap) this.thr = Math.max(0, this.thr - dt * 0.12); if (this.onGround && this.speed < 0.5) { this.brake = true; this.engine = 'OFF'; } }
+    } else { this.push = false; this.braking = this.onGround ? 0.6 : 0; this.rev = 0; if (!this.ap) this.thr = Math.max(0, this.thr - dt * 0.12); if (this.onGround && this.speed < 0.5) { this.brake = true; this.engine = 'OFF'; } }
     this.engines(dt); const inAir = !this.onGround; if (this.speed > 4 && this.door.some(Boolean)) this.doors(false);
     this.flapK += clamp(this.flaps - this.flapK, -dt * 0.4, dt * 0.4); this.gearK = clamp(this.gearK + (this.gear ? dt : -dt) / 5, 0, 1); this.spoil += ((this.onGround && this.speed > 22 && this.thr < 0.05 && this.air ? 1 : inp?.down && this.thr <= 0 && inAir ? 0.6 : 0) - this.spoil) * Math.min(1, dt * 3); if (!this.onGround && this.agl > 12) this.air = true; if (this.onGround && this.speed < 8) this.air = false;
     if (this.settled && (this.brake || this.engine === 'OFF') && !this.push && this.thr * this.rpm < 0.3) { this.vsi = 0; this.load = 1; this.agl = 0; this.visual(dt); return; } this.settled = false;
