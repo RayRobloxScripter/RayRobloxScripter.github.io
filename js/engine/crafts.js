@@ -157,7 +157,7 @@ export class Crafts {
     this.calledAt = performance.now(); c.simByMe = true; c.respawn(); this.audio?.play('win'); this.say('🚁 Your helicopter is on the pad: repaired, with 100% fuel', 4);
   }
   // E: sit down / get in, stand up / get out. Returns true if it did something.
-  toggle(carDist = Infinity) { if (this.mine) { this.leave(); return true; } if (this.player?.cabin) { const x = this.cabin.target(); if (x?.seat) this.enter(x.seat); else x?.go(); return true; } const t = this.target(); if (!t && this.atButton()) { this.callHeli(); return true; } if (!t || t.d > carDist) return false; this.enter(t); return true; }
+  toggle(carDist = Infinity) { if (this.mine) { this.leave(); return true; } if (this.player?.cabin) { const x = this.cabin.target(); if (x?.seat) this.enter(x.seat); else x?.go(); return true; } const dr = this.cabin.outside(); if (dr) { dr.go(); return true; } const t = this.target(); if (!t && this.atButton()) { this.callHeli(); return true; } if (!t || t.d > carDist) return false; this.enter(t); return true; }
   seatCh(ch, c, seat) {
     const tilt = c.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, seat.yaw || 0)); ch.root.scale.setScalar(c.kind === 'yacht' ? 1 : 0.88); ch.root.quaternion.copy(tilt);
     const off = seatPose(ch, 0, 1, !!seat.drive, tilt); ch.root.position.copy(c.local(seat.hip)).sub(off); ch.root.updateMatrixWorld(true);
@@ -291,6 +291,7 @@ export class Crafts {
     const m = this.mine; if (m?.craft.kind === 'plane') { const c = m.craft, food = c.x.ml['m' + m.i]; return { in: true, btn: '🧍 Stand up', hint: this.fuelling && m.seat.drive ? `Refuelling… ${Math.round(c.fuel * 100)}%` : isMobile() ? '' : food ? `Press X to eat your ${food.m === 'coffee' ? 'drink' : 'food'} 😋` : m.seat.pax && this.cam.dist < 1 ? 'F tray · B blind · V outside · E stand up' : '' }; }
     if (this.player?.cabin) { const x = this.cabin.target(); return x ? { near: true, d: 0.1, btn: `${x.icon} ${x.seat ? 'Sit' : 'Use'}`, hint: isMobile() ? x.text[0].toUpperCase() + x.text.slice(1) : `Press E to ${x.text}` } : null; }
     if (m) { const c = m.craft, f = c.kind === 'heli' ? 'the helicopter' : 'the yacht'; return { in: true, btn: c.kind === 'heli' ? '🚪 Get out' : '🧍 Stand up', hint: this.fuelling ? 'Refuelling and repairing… ⛽🔧' : this.canFuel && m.seat.drive ? `${isMobile() ? 'Hold ⛽' : 'Hold F'} to refuel and repair ${f}` : '' }; }
+    const dr = this.cabin.outside(); if (dr) return { near: true, d: 0.1, btn: dr.btn, hint: isMobile() ? '' : `Press E to ${dr.text}` };
     const t = this.target(); if (!t) return this.atButton() ? { near: true, d: 0.5, btn: '🚁 Respawn', hint: isMobile() ? '' : 'Press E to respawn the helicopter' } : null; const h = t.craft.kind === 'heli', label = t.seat.drive ? (h ? 'fly the helicopter' : 'take the helm') : h ? `sit in the ${t.seat.name}` : `sit (${t.seat.name})`;
     return { near: true, d: t.d, btn: h ? (t.seat.drive ? '🚁 Fly' : '🚁 Ride') : t.seat.drive ? '🛥️ Steer' : '🪑 Sit', hint: isMobile() ? '' : `Press E to ${label}` };
   }
@@ -319,7 +320,7 @@ export class CraftNet {
   start(cm) {
     this.cm = cm; for (const c of cm.list) this.unsubs.push(this.fb.onValue(this.path(c), s => {
       const v = s.val(); if (!v) return; c.seatDefs.forEach((_, i) => { const now = v['s' + i] || null; if (c.seats[i] === this.me.pid && now !== this.me.pid && cm.mine?.craft === c && cm.mine.i === i) return; c.seats[i] = now; });
-      if (c.kind === 'plane') cm.cabin.got(c, v);
+      if (c.kind === 'plane') { cm.cabin.got(c, v); const q = v.dq; if (q && q.t !== c.dqT) { const first = c.dqT === undefined; c.dqT = q.t; if (!first && cm.owns(c)) cm.cabin.doorAsked(c, q); } else if (!q && c.dqT === undefined) c.dqT = 0; }
       if (v.h && v.h !== c.hornAt) { if (c.hornAt !== undefined && v.hb !== this.me.pid) cm.horn(c); } c.hornAt = v.h || 0;
       const pilot = c.seats.find((p, i) => p && c.seatDefs[i].drive); if (pilot && pilot !== this.me.pid) c.simByMe = false; if (!v.d) return;
       // just respawned here, but someone's game was still sending the old wreck: ours is newer, send it again
@@ -336,6 +337,7 @@ export class CraftNet {
   horn(c) { this.fb.update(this.path(c), { h: Date.now(), hb: this.me.pid, t: Date.now() }).catch(() => {}); }
   setX(c, group, key, val) { this.fb.update(this.path(c), { [`x/${group}/${key}`]: val, t: Date.now() }).catch(() => {}); }
   clearX(c) { this.fb.update(this.path(c), { x: null, t: Date.now() }).catch(() => {}); }
+  askDoor(c, k, open) { this.fb.update(this.path(c), { dq: { t: Date.now(), k, o: open ? 1 : 0 }, t: Date.now() }).catch(() => {}); }
   announce(c, an) { this.fb.update(this.path(c), { an, t: Date.now() }).catch(() => {}); }
   stop() { this.unsubs.forEach(u => u()); }
 }
