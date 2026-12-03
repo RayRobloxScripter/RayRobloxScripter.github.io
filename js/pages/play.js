@@ -416,7 +416,7 @@ async function main() {
     for (const k of input.consume()) {
       scripts.key(k);
       if (house?.key(k)) continue;
-      if (crafts.mine && k !== 'KeyE') { crafts.key(k); if (k !== 'KeyG' && !/^Digit/.test(k)) continue; }
+      if (crafts.mine && k !== 'KeyE') { crafts.key(k); if ((k !== 'KeyG' || (crafts.mine.craft.kind === 'plane' && crafts.mine.seat.drive)) && !/^Digit/.test(k)) continue; }
       if (spec.target && (k === 'ArrowLeft' || k === 'ArrowRight')) { spec.next(k === 'ArrowLeft' ? -1 : 1); continue; }
       if (k === 'KeyX' && airport && !player.cabin && airport.eat()) continue;
       tools.key(k);

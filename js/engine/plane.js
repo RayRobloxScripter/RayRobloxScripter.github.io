@@ -49,7 +49,7 @@ export class Plane {
   }
   reset() {
     this.thr = 0; this.n1 = [0, 0]; this.engine = 'OFF'; this.fuel = 1; this.parts = { hull: 1, engL: 1, engR: 1, wingL: 1, wingR: 1, tail: 1, gear: 1 }; this.flaps = 0; this.flapK = 0; this.gear = true; this.gearK = 1; this.spoil = 0; this.rev = 0; this.brake = true; this.braking = 0; this.door = [true, true]; this.doorK = [1, 1]; this.ap = null; this.push = false; this.lamp = undefined;
-    this.settled = true; this.wreck = false; this.sink = 0; this.hitCool = 0; this.stick = { x: 0, y: 0, z: 0 }; this.agl = 0; this.vsi = 0; this.alpha = 0; this.stalled = false; this.flown = 0; this.load = 1; this.comp = [SAG, SAG, SAG]; this.onGround = true; this.awayT = 0; this.called = {}; this.steer = 0; this.spin = 0; this.air = false;
+    this.settled = true; this.wreck = false; this.sink = 0; this.hitCool = 0; this.stick = { x: 0, y: 0, z: 0 }; this.agl = 0; this.vsi = 0; this.alpha = 0; this.stalled = false; this.flown = 0; this.load = 1; this.comp = [SAG, SAG, SAG]; this.onGround = true; this.awayT = 0; this.called = {}; this.steer = 0; this.gearUp = false; this.spin = 0; this.air = false;
   }
   local(v, out = V(0, 0, 0)) { return out.copy(v).applyQuaternion(this.q).add(this.pos); }
   toLocal(v, out = V(0, 0, 0)) { return out.copy(v).sub(this.pos).applyQuaternion(_q.copy(this.q).invert()); }
@@ -113,6 +113,7 @@ export class Plane {
       this.pos.addScaledVector(this.vel, h); _q.set(this.w.x * h / 2, this.w.y * h / 2, this.w.z * h / 2, 1).normalize(); this.q.multiply(_q).normalize();
     }
     this.load += (lift / G - this.load) * Math.min(1, dt * 5); this.onGround = ground > 0; this.legs = legs;
+    if (this.gearUp && !this.onGround && this.agl > 18 && this.vsi > 1) { this.gearUp = false; if (this.gear) { this.gear = false; cm.audio?.burst?.(150, 0.8, 2.2, 0.4, 'lowpass'); cm.say('Landing gear up', 2); } }
     const sl = 1 / (1 + (this.speed / 9) ** 2), ask = inp ? clamp(inp.yaw - inp.roll, -1, 1) : 0; if (!this.push) this.steer += (ask * Math.max(0.04, 1.05 * sl) - this.steer) * Math.min(1, dt * 3);
     for (const c of pts) if (c.hit > 0 && !this.wreck) this.touch(c, dt);
     if (!this.wreck) this.walls(); cm.mute(this, false); this.vsi += (this.vel.y - this.vsi) * Math.min(1, dt * 4);
